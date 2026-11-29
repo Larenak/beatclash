@@ -1,8 +1,8 @@
 import type { BattleEngine } from "./match";
-import { mixMultiplier, mixProgress } from "./mix";
+import { towerNextPoints, towerPunchTarget } from "./tower";
 import type { Dancer, Hazard, Item, Point } from "./types";
 import { ARENA_DECKS, BOT_CONTEST_SPEED, BOT_SPEED, GIFT_LIFETIME, GIFT_POINTS, PICKUP_RADIUS, PLAYER_SPEED,
-    VERTICAL_SPEED_RATIO, WALK, arenaClamp, arenaDistance, arenaFree, travelDistance } from "./world";
+    TOWER_SITES, VERTICAL_SPEED_RATIO, WALK, arenaClamp, arenaDistance, arenaFree, travelDistance } from "./world";
 
 const ITEM_VALUE: Record<Item, number> = { cross: 8, hammer: 16, goose: 20 };
 
@@ -16,20 +16,20 @@ function bestGift(match: BattleEngine, challenge: boolean) {
             landsIn: flight.time, expiresIn: flight.time + GIFT_LIFETIME,
         });
     }
-    const ownTier = mixMultiplier(bot.mix?.streak ?? 0);
-    const rivalTier = mixMultiplier(player.mix?.streak ?? 0);
+    const ownBuilding = bot.tower.state === "building";
+    const rivalBuilding = player.tower.state === "building";
     let destination: Point | undefined;
     let best = 0;
     for (const item of candidates) {
         const botETA = Math.max(0, (travelDistance(bot, item) - PICKUP_RADIUS) / BOT_CONTEST_SPEED);
         if (item.expiresIn <= botETA) continue;
         const playerETA = Math.max(0, (travelDistance(player, item) - PICKUP_RADIUS) / PLAYER_SPEED)
-            + Math.max(player.stun, player.air) + (player.mix ? 0.15 * rivalTier : 0);
+            + Math.max(player.stun, player.air) + (rivalBuilding ? 0.4 : 0);
         const win = player.slots.includes(null)
             ? 1 / (1 + Math.exp((Math.max(botETA, item.landsIn) - Math.max(playerETA, item.landsIn)) / 0.45))
             : 1;
-        const value = GIFT_POINTS + ITEM_VALUE[item.kind] + (challenge && item.kind !== "cross" ? 5 * rivalTier : 0);
-        const cost = bot.mix ? 11 * botETA + 8 * (ownTier - 1) : 0;
+        const value = GIFT_POINTS + ITEM_VALUE[item.kind] + (challenge && item.kind !== "cross" ? 10 : 0);
+        const cost = ownBuilding ? 14 + 11 * botETA + towerNextPoints(bot.tower) : 0;
         const utility = win * value - cost;
         if (utility <= best) continue;
         best = utility;
@@ -66,30 +66,45 @@ export function updateBot(this: BattleEngine, dt: number) {
         this.nextBotThink = this.elapsed + 0.18;
         const hazard = this.hazards.find((h) =>
             h.botDodges && h.owner !== "bot" && h.time < 0.72 && this.inBlast(bot, h, 1.12));
-        const challenge = player.mix !== null && arenaFree(player) && player.shield <= 0 &&
-            (player.score > bot.score + 18 || (player.mix.streak >= 3 && player.score >= bot.score - 10));
+        const challenge = player.tower.points >= (player.score > bot.score + 18 ? 15 : 30);
+        const building = bot.tower.state === "building";
         const distance = arenaDistance(bot, player);
 
-        if (this.elapsed >= this.nextBotAction) {
+        if (!building && this.elapsed >= this.nextBotAction) {
             const action = bot.slots.findIndex((item) =>
                 (item === "cross" && bot.shield <= 0 && (hazard || distance < 95)) ||
                 (item === "goose" && challenge) ||
                 (item === "hammer" && distance <= 76 && player.shield <= 0 && arenaFree(player)));
             if (action >= 0) this.perform(bot, player, action);
-            else if (distance < 47 && player.shield <= 0 && arenaFree(player) && bot.slots.includes(null)) {
+            else if (distance < 47 && player.shield <= 0 && arenaFree(player) && bot.slots.includes(null) && !towerPunchTarget(bot, player)) {
                 this.perform(bot, player, bot.slots.indexOf(null));
             }
             this.nextBotAction = this.elapsed + 0.55 + this.rand() * 0.47 + (bot.attack > 0 ? 0.82 : 0);
         }
 
-        const targetDeck = bot.x < 480 ? ARENA_DECKS[0] : ARENA_DECKS[1];
-        const holdingPosition = challenge && (distance < 41 || bot.slots.includes("goose"));
         const escape = hazard && bot.shield <= 0 ? dodge(bot, hazard) : undefined;
-        const gift = escape ? undefined : bestGift(this, challenge);
+        const raid = !escape && challenge && (!building || player.tower.points >= bot.tower.points + 25);
+        const gift = escape || raid ? undefined : bestGift(this, challenge);
         this.botContesting = Boolean(gift);
-        this.botDestination = escape ?? gift ?? (challenge ? (holdingPosition ? bot : player) : (bot.mix ? bot : targetDeck));
+        const ownObjective = bot.tower.state === "failed" ? TOWER_SITES.bot : ARENA_DECKS[1];
+        this.botDestination = escape ?? (raid ? TOWER_SITES.player : gift ?? (building ? bot : ownObjective));
+        if (building && this.botDestination !== bot) this.pauseTower(bot);
     }
 
+    if (bot.tower.state === "building" && bot.tower.moving) {
+        const phase = bot.tower.moving.phase % 1;
+        if (phase >= this.botTowerAim && phase < 0.56 && this.placeTowerBlock(bot)) {
+            this.botTowerAim = 0.38 + this.rand() * 0.105;
+            if (this.rand() < 0.095) this.botTowerAim = 0.08;
+        }
+        return;
+    }
+
+    if ((this.botDestination === TOWER_SITES.player || this.botDestination === TOWER_SITES.bot) && towerPunchTarget(bot, player)) {
+        bot.moving = false;
+        this.towerAction(bot);
+        return;
+    }
     const dx = this.botDestination.x - bot.x;
     const dy = (this.botDestination.y - bot.y) / VERTICAL_SPEED_RATIO;
     const distance = Math.hypot(dx, dy);
@@ -100,10 +115,6 @@ export function updateBot(this: BattleEngine, dt: number) {
     }
 
     bot.moving = false;
-    if (this.botContesting) return;
-    if (!bot.mix) {
-        this.mixAction(bot);
-    } else if (mixProgress(bot.mix, this.elapsed) >= bot.mix.target) {
-        this.resolveMix(bot, this.rand() < 0.86);
-    }
+    if (this.botContesting || this.botDestination !== ARENA_DECKS[1]) return;
+    this.startTower(bot);
 }

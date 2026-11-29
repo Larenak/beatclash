@@ -1,6 +1,7 @@
 import type { BattleEngine } from "./match";
+import type { Dancer } from "./types";
 import { directions } from "../network/protocol";
-import type { StepMessage } from "../network/protocol";
+import type { RoundAction, StepMessage } from "../network/protocol";
 
 export function seededRandom(seed: number) {
     return () => {
@@ -9,13 +10,18 @@ export function seededRandom(seed: number) {
     };
 }
 
+export function applyRoundAction(match: BattleEngine, actor: Dancer, action: RoundAction) {
+    if (action === "mix") match.towerAction(actor);
+    else if (action === "place") match.placeTowerBlock(actor);
+    else match.useSlot(action, actor);
+}
+
 export function applyInputStep(match: BattleEngine, previous: number, step: StepMessage) {
     if (step.frame <= previous) return previous;
     const dancers = [match.player, match.bot];
     step.actions.forEach((actions, seat) => {
         for (const action of actions) {
-            if (action === "mix") match.mixAction(dancers[seat]);
-            else match.useSlot(action, dancers[seat]);
+            applyRoundAction(match, dancers[seat], action);
         }
     });
     const host = directions(step.masks[0]), guest = directions(step.masks[1]);

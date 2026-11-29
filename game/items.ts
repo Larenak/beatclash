@@ -1,10 +1,11 @@
 import type { BattleEngine } from "./match";
-import { ARENA_ITEM_NAMES, GIFT_POINTS, PICKUP_RADIUS, WALK, arenaClamp, arenaDistance, arenaFree } from "./world";
+import { TOWER_PUNCH_RANGE, towerPunchTarget } from "./tower";
+import { ARENA_ITEM_NAMES, GIFT_POINTS, PICKUP_RADIUS, TOWER_SITES, WALK, arenaClamp, arenaDistance, arenaFree } from "./world";
 import type { Dancer } from "./types";
 
-export function perform(this: BattleEngine, actor: Dancer, rival: Dancer, slot: number) {
+export function perform(this: BattleEngine, actor: Dancer, rival: Dancer, slot: number | null) {
     if (!arenaFree(actor) || actor.cooldown > 0) return false;
-    const item = actor.slots[slot];
+    const item = slot === null ? null : actor.slots[slot];
     const distance = arenaDistance(actor, rival);
     if (item === "hammer" && distance > 76) {
         actor.cooldown = actor.cooldownTotal = 0.28;
@@ -14,7 +15,7 @@ export function perform(this: BattleEngine, actor: Dancer, rival: Dancer, slot: 
     actor.attackType = item ?? "punch";
     actor.attack = item === "hammer" ? 0.45 : 0.24;
     actor.cooldown = actor.cooldownTotal = item ? 0.65 : 1.08;
-    if (item) {
+    if (slot !== null && item) {
         actor.slots[slot] = null;
         this.events.push({ type: "discard", text: "", x: actor.x, y: actor.y, actorId: actor.id,
             item, ttl: 1.4, total: 1.4, color: "#ffdf84" });
@@ -25,12 +26,20 @@ export function perform(this: BattleEngine, actor: Dancer, rival: Dancer, slot: 
     } else if (item === "goose") {
         this.launchGoose(actor, rival);
     } else {
-        if (distance > (item === "hammer" ? 76 : 58) || rival.air > 0) return true;
+        const tower = item === null ? towerPunchTarget(actor, rival) : undefined;
+        if (tower) {
+            const site = TOWER_SITES[tower.id];
+            const dx = site.x - actor.x, dy = site.y - actor.y;
+            actor.facing = Math.abs(dx) > Math.abs(dy) ? dx >= 0 ? "right" : "left" : dy >= 0 ? "down" : "up";
+            this.breakTower(actor, tower);
+            return true;
+        }
+        if (distance > (item === "hammer" ? 76 : TOWER_PUNCH_RANGE) || rival.air > 0) return true;
         const dx = rival.x - actor.x;
         const dy = rival.y - actor.y;
         actor.facing = Math.abs(dx) > Math.abs(dy) ? dx >= 0 ? "right" : "left" : dy >= 0 ? "down" : "up";
         if (this.blocked(rival)) return true;
-        this.interruptMix(rival, true);
+        this.pauseTower(rival, true);
         rival.moving = false;
         if (item === "hammer") {
             rival.air = 5;

@@ -1,8 +1,8 @@
 import type { Seat } from "../network/protocol";
 import type { Item } from "../game/types";
 import { ITEM_ICONS, PORTRAITS } from "./art";
-import { mixPanel } from "./mix";
-import type { MixHudState } from "./mix";
+import { towerControls } from "./tower";
+import type { TowerPrompt } from "./tower";
 import { gameButton, note, palette } from "./theme";
 import { movementSetting } from "./preferences";
 
@@ -15,8 +15,8 @@ export interface HudState {
     bot: number;
     seconds: number;
     cooldown: number;
-    atDeck: boolean;
-    mix: MixHudState | null;
+    towerPrompt?: TowerPrompt;
+    towerValue: number;
     track: string;
     audioNeedsRetry: boolean;
     slots: readonly [Item | null, Item | null];
@@ -30,7 +30,7 @@ export interface HudActions {
     menu(): void;
     useItem(slot: number): void;
     toggleMute(): void;
-    mixAction(): void;
+    towerAction(): void;
 }
 
 function score(role: "player" | "bot", value: () => number, online?: () => Seat | undefined) {
@@ -151,10 +151,10 @@ export function createHud(state: () => HudState, muted: () => boolean, actions: 
         bottom: "safe-bottom", right: "safe-right", paddingRight: 18, paddingBottom: 13,
         $portrait: { paddingRight: 8 },
     });
-    const mix = mixPanel(
-        () => state().mix,
-        () => state().atDeck,
-        actions.mixAction,
+    const tower = towerControls(
+        () => state().towerPrompt,
+        () => state().towerValue,
+        actions.towerAction,
     );
 
     const title = UIText(() => {
@@ -200,15 +200,15 @@ export function createHud(state: () => HudState, muted: () => boolean, actions: 
     });
 
     return {
-        header, slots, mix, dialog,
+        header, slots, tower, dialog,
         showPhase(phase: RoundPhase) {
             if (phase === "playing") {
                 slots.show();
-                mix.show();
+                tower.show();
                 dialog.hide();
             } else {
                 slots.hide();
-                mix.hide();
+                tower.hide();
                 dialog.show();
             }
         },

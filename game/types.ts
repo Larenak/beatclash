@@ -18,14 +18,25 @@ export interface Dancer extends Point {
     attackType: Item | "punch";
     cooldown: number;
     cooldownTotal: number;
-    mix: MixRun | null;
+    tower: Tower;
 }
 
-export interface MixRun {
-    opensAt: number;
-    duration: number;
-    target: number;
-    streak: number;
+export interface TowerBlock extends Point {
+    width: number;
+    depth: number;
+}
+
+export interface TowerSweep {
+    axis: "x" | "y";
+    phase: number;
+}
+
+export interface Tower {
+    blocks: TowerBlock[];
+    moving: TowerSweep | null;
+    state: "ready" | "building" | "paused" | "failed";
+    points: number;
+    lockedUntil: number;
 }
 
 export interface MatchInput {
@@ -74,8 +85,8 @@ export interface MatchEvent extends Point {
     total: number;
     color: string;
     actorId?: DancerId;
-    tier?: number;
     item?: Item;
+    towerBlocks?: TowerBlock[];
 }
 
 export interface WallHole extends Point {

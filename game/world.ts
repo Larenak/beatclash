@@ -18,11 +18,10 @@ export const ARENA_DECKS = [
         y: 225
     }
 ];
-export const GIFT_SPOTS = [
-    { x: 370, y: 372 },
-    { x: 480, y: 365 },
-    { x: 590, y: 372 },
-];
+export const TOWER_SITES = {
+    player: { x: 157, y: 324 },
+    bot: { x: 803, y: 324 },
+};
 export const AUDIENCE_SPOTS = [
     { x: 45, y: 324 }, { x: 48, y: 397 }, { x: 47, y: 469 },
     { x: 140, y: 509 }, { x: 271, y: 508 }, { x: 410, y: 510 },
@@ -70,6 +69,6 @@ export function arenaDancer(id: DancerId): Dancer {
         attackType: "punch",
         cooldown: 0,
         cooldownTotal: 0,
-        mix: null
+        tower: { blocks: [], moving: null, state: "ready", points: 0, lockedUntil: 0 },
     };
 }

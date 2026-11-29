@@ -1,6 +1,6 @@
 import type { BattleEngine } from "../game/match";
 import type { MatchEvent } from "../game/types";
-import { ARENA_DECKS, ARENA_SIZE, FLOOR_START } from "../game/world";
+import { ARENA_SIZE } from "../game/world";
 import { worldY } from "./layout";
 import type { CameraOffset } from "./music-shake";
 
@@ -18,9 +18,6 @@ interface Burst {
 }
 
 const BURSTS: Record<string, Burst> = {
-    mixHit:       { duration: 0.36, size: 104, sparks: 6 },
-    mixTier:      { duration: 0.68, size: 252, sparks: 12, shake: 10, flash: 0.10 },
-    mixBreak:     { duration: 0.40, size: 136, sparks: 8, lift: 31 },
     giftLand:     { duration: 0.40, size: 118, sparks: 8 },
     pickup:       { duration: 0.50, size: 134, sparks: 10, lift: 24 },
     stun:         { duration: 0.44, size: 150, sparks: 12, lift: 33, shake: 10 },
@@ -72,18 +69,6 @@ function beamTexture() {
     return canvas.texture();
 }
 
-function tileTexture() {
-    const canvas = new Canvas(64, 42);
-    canvas.fillStyle = "#201630";
-    canvas.fillRect(0, 0, 64, 42);
-    canvas.fillStyle = "#ffffff";
-    canvas.fillRect(2, 2, 60, 38);
-    canvas.fillStyle = "#ffffff80";
-    canvas.clearRect(5, 5, 54, 32);
-    canvas.fillRect(5, 5, 54, 32);
-    return canvas.texture();
-}
-
 function sparkTexture() {
     const canvas = new Canvas(32, 16);
     canvas.beginPath().moveTo(1, 8).lineTo(17, 1).lineTo(31, 8).lineTo(17, 15).closePath();
@@ -97,11 +82,11 @@ function sparkTexture() {
 export class ArenaEffects {
     private readonly texture = {
         ring: outlineTexture(false), slash: outlineTexture(true), glow: glowTexture(),
-        tile: tileTexture(), spark: sparkTexture(),
+        spark: sparkTexture(),
     };
-    private readonly layer = { ring: 5, slash: 6, glow: 5, tile: 1, spark: 6 };
-    private readonly pool: Record<keyof ArenaEffects["texture"], Sprite[]> = { ring: [], slash: [], glow: [], tile: [], spark: [] };
-    private readonly used = { ring: 0, slash: 0, glow: 0, tile: 0, spark: 0 };
+    private readonly layer = { ring: 5, slash: 6, glow: 5, spark: 6 };
+    private readonly pool: Record<keyof ArenaEffects["texture"], Sprite[]> = { ring: [], slash: [], glow: [], spark: [] };
+    private readonly used = { ring: 0, slash: 0, glow: 0, spark: 0 };
     private readonly filter = Material2D.sprite({ filter: "linear" });
     private readonly lamps: Sprite[];
     private readonly flash: Sprite;
@@ -163,10 +148,7 @@ export class ArenaEffects {
             if (t >= 1) continue;
             const color = burst.color ?? event.color;
             this.drawBurst(event, burst, t, color);
-            if (event.type === "mixTier") this.drawCombo(event, age);
-            if ((event.type === "mixHit" || event.type === "mixTier") && event.actorId === "bot") continue;
-            const amplitude = (burst.shake ?? (event.type === "mixHit" ? 4 : 0))
-                * Math.max(0, 1 - age / (event.type === "mixHit" ? 0.18 : 0.42)) ** 1.3;
+            const amplitude = (burst.shake ?? 0) * Math.max(0, 1 - age / 0.42) ** 1.3;
             if (amplitude > kick) {
                 kick = amplitude;
                 kickAge = age;
@@ -210,23 +192,6 @@ export class ArenaEffects {
             const sy = origin + Math.sin(angle) * reach * ratio + t * 11;
             const core = (i % 3 === 0 ? 10 : 6) * (1 - t * 0.58);
             this.paint("spark", sx, sy, core * 2.5, core, i % 3 === 0 ? "#fff4e4" : color, fade, angle * 180 / Math.PI);
-        }
-    }
-
-    private drawCombo(event: MatchEvent, age: number) {
-        const deck = ARENA_DECKS[event.x < WIDTH / 2 ? 0 : 1];
-        const spread = (event.tier ?? 2) >= 4 ? 3 : 2;
-        // Match the spacing in the existing dance-floor texture.
-        const columnWidth = 59;
-        const firstColumn = 49;
-        const center = firstColumn + Math.round((deck.x - firstColumn) / columnWidth) * columnWidth;
-        for (let row = 0; row < 5; row++) {
-            for (let column = -spread; column <= spread; column++) {
-                const pulse = (age - row * 0.080 - Math.abs(column) * 0.04) / 0.24;
-                if (pulse <= 0 || pulse >= 1) continue;
-                this.paint("tile", center + column * columnWidth, worldY(FLOOR_START + (row + 0.5) * 34.5), 55, 31,
-                    Math.abs(column) === spread ? "#e9fff2" : event.color, Math.sin(pulse * Math.PI) * 0.88);
-            }
         }
     }
 

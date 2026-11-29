@@ -1,7 +1,7 @@
 import { updateBot } from "./bot";
 import { advanceFlights, advanceGeese, advanceHazards, flight, inBlast, launchGoose, nextGift, throwGift, throwHazard } from "./crowd";
 import { blocked, collectItems, perform } from "./items";
-import { interruptMix, mixAction, resolveMix, updateMix } from "./mix";
+import { breakTower, pauseTower, placeTowerBlock, startTower, towerPunchTarget, updateTower } from "./tower";
 import { ARENA_DECKS, AUDIENCE_SPOTS, PLAYER_SPEED, VERTICAL_SPEED_RATIO, WALK, arenaClamp, arenaDancer, arenaFree, arenaInZone } from "./world";
 import type { Dancer, DancerId, Flight, GoosePass, Hazard, Item, MatchEvent, MatchInput, Pickup, WallBreak, WallHole } from "./types";
 
@@ -29,12 +29,12 @@ export class BattleEngine {
     nextGiftAt = 3;
     nextHazardAt = HAZARD_INTERVAL;
     hazardTarget: DancerId = "bot";
-    lastGiftSpot = -1;
     itemBag: Item[] = [];
     nextBotThink = 0;
     nextBotAction = 0;
     botDestination = ARENA_DECKS[1];
     botContesting = false;
+    botTowerAim = 0.47;
     constructor(random = Math.random) {
         this.rand = random;
     }
@@ -58,8 +58,8 @@ export class BattleEngine {
         this.nextGiftAt = 3;
         this.nextHazardAt = HAZARD_INTERVAL;
         this.hazardTarget = this.rand() < 0.5 ? "bot" : "player";
-        this.lastGiftSpot = -1;
         this.botContesting = false;
+        this.botTowerAim = 0.47;
         this.itemBag = [];
         this.nextBotThink = 0.55;
         this.nextBotAction = 1.5;
@@ -80,15 +80,25 @@ export class BattleEngine {
             this.ended = true;
             for (const actor of [this.player, this.bot]) {
                 actor.moving = false;
-                this.interruptMix(actor);
+                this.pauseTower(actor);
             }
         }
     }
 
     useSlot(slot: number, actor = this.player) {
         if (!this.started || this.ended || slot !== 0 && slot !== 1) return false;
+        if (actor.tower.state === "building") return this.placeTowerBlock(actor);
         return this.perform(actor, actor === this.player ? this.bot : this.player, slot);
     }
+
+    towerAction(actor: Dancer) {
+        if (!this.started || this.ended) return false;
+        if (actor.tower.state === "building") return this.placeTowerBlock(actor);
+        const rival = actor === this.player ? this.bot : this.player;
+        if (towerPunchTarget(actor, rival)) return this.perform(actor, rival, null);
+        return this.startTower(actor);
+    }
+
     step(dt: number, input: MatchInput, opponent?: MatchInput) {
         this.elapsed += dt;
         this.remaining = Math.max(0, this.duration - this.elapsed);
@@ -104,13 +114,9 @@ export class BattleEngine {
         }
         this.events = this.events.filter((e)=>(e.ttl -= dt) > 0);
         if (this.wallBreak && (this.wallBreak.ttl -= dt) <= 0) this.wallBreak = null;
-        const dx = input.x ?? Number(!!input.right) - Number(!!input.left);
-        const dy = input.y ?? Number(!!input.down) - Number(!!input.up);
-        this.move(this.player, dx, dy, PLAYER_SPEED, dt);
+        this.moveWithInput(this.player, input, dt);
         if (opponent) {
-            const x = Number(!!opponent.right) - Number(!!opponent.left);
-            const y = Number(!!opponent.down) - Number(!!opponent.up);
-            this.move(this.bot, x, y, PLAYER_SPEED, dt);
+            this.moveWithInput(this.bot, opponent, dt);
         } else {
             this.updateBot(dt);
         }
@@ -128,28 +134,37 @@ export class BattleEngine {
         this.collectItems(dt);
         for (const actor of [this.player, this.bot]) {
             actor.inZone = arenaInZone(actor);
-            this.updateMix(actor);
+            updateTower(actor, dt);
         }
+    }
+
+    private moveWithInput(actor: Dancer, input: MatchInput, dt: number) {
+        const x = input.x ?? Number(!!input.right) - Number(!!input.left);
+        const y = input.y ?? Number(!!input.down) - Number(!!input.up);
+        if (actor.tower.state === "building") {
+            if (input.down ?? (y > 0.01)) this.pauseTower(actor);
+            return;
+        }
+        this.move(actor, x, y, PLAYER_SPEED, dt);
     }
 
     move(actor: Dancer, x: number, y: number, speed: number, dt: number) {
         const length = Math.hypot(x, y);
         actor.moving = false;
-        if (!arenaFree(actor) || length < 0.01 || !Number.isFinite(length)) return;
+        if (actor.tower.state === "building" || !arenaFree(actor) || length < 0.01 || !Number.isFinite(length)) return;
         const scale = speed * dt / Math.max(1, length);
         const nx = arenaClamp(actor.x + x * scale, WALK.left, WALK.right);
         const ny = arenaClamp(actor.y + y * scale * VERTICAL_SPEED_RATIO, WALK.top, WALK.bottom);
         actor.moving = Math.abs(nx - actor.x) + Math.abs(ny - actor.y) > 0.005;
-        if (actor.moving) this.interruptMix(actor);
         actor.x = nx;
         actor.y = ny;
         if (actor.attack <= 0) actor.facing = Math.abs(x) > Math.abs(y) ? x > 0 ? "right" : "left" : y > 0 ? "down" : "up";
     }
 
-    mixAction = mixAction;
-    resolveMix = resolveMix;
-    interruptMix = interruptMix;
-    updateMix = updateMix;
+    startTower = startTower;
+    placeTowerBlock = placeTowerBlock;
+    pauseTower = pauseTower;
+    breakTower = breakTower;
     updateBot = updateBot;
     perform = perform;
     blocked = blocked;
@@ -164,8 +179,8 @@ export class BattleEngine {
     inBlast = inBlast;
     advanceHazards = advanceHazards;
 
-    feedback(type: string, text: string, actor: Dancer, color: string, time = 0.76) {
-        this.events.push({
+    feedback(type: string, text: string, actor: Pick<Dancer, "x" | "y" | "id">, color: string, time = 0.76) {
+        const event: MatchEvent = {
             type,
             text,
             x: actor.x,
@@ -174,6 +189,8 @@ export class BattleEngine {
             ttl: time,
             total: time,
             color
-        });
+        };
+        this.events.push(event);
+        return event;
     }
 }

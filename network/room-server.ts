@@ -1,5 +1,7 @@
 import { BattleEngine } from "../game/match";
+import { applyRoundAction } from "../game/replay";
 import type { MatchInput } from "../game/types";
+import { isRoundAction } from "./protocol";
 import type { RoomState, RoundAction, WireMessage } from "./protocol";
 
 export type Member = { token: string; room: RoomState; socketUrl?: string };
@@ -68,7 +70,7 @@ export class RoomServer {
                 if (this.player(token) !== player || !this.lockstep || this.finished) return;
                 player.seen = this.now();
                 player.mask = Number.isInteger(mask) ? mask & 15 : 0;
-                if (player.actions.length < 16 && (action === "mix" || action === 0 || action === 1)) player.actions.push(action);
+                if (player.actions.length < 16 && isRoundAction(action)) player.actions.push(action);
             },
             close: () => {
                 if (player.send !== send) return;
@@ -141,8 +143,7 @@ export class RoomServer {
                         for (const entry of input.actions.slice(0, 16)) {
                             if (!entry || !Number.isSafeInteger(entry.sequence) || entry.sequence <= player.sequence) continue;
                             player.sequence = entry.sequence;
-                            if (entry.action === "mix") this.engine.mixAction(actor);
-                            else if (entry.action === 0 || entry.action === 1) this.engine.useSlot(entry.action, actor);
+                            if (isRoundAction(entry.action)) applyRoundAction(this.engine, actor, entry.action);
                         }
                     }
                 }

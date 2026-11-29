@@ -15,11 +15,12 @@ test("two seats receive identical ordered inputs, finish, return to lobby and re
     now = 2500;
     room.tick();
     b.input(8, "mix");
+    b.input(8, "place");
     a.input(4, 0);
     for (let i = 1; i <= 60; i++) { now = 2500 + i * 1000 / 30; room.tick(); }
     assert.deepEqual(messages[0], messages[1]);
     assert.equal(messages[0][0].type, "start");
-    assert.deepEqual(messages[0][1].actions, [[0], ["mix"]]);
+    assert.deepEqual(messages[0][1].actions, [[0], ["mix", "place"]]);
     assert.equal(messages[0].at(-1).frame, 120);
     assert.equal(room.command("a","poll",0).round, null);
     assert.equal(room.command("a","lobby",0).finished, true);

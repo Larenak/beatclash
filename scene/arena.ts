@@ -1,9 +1,9 @@
-import { mixMultiplier } from "../game/mix";
 import type { BattleEngine } from "../game/match";
 import type { Dancer, MatchEvent } from "../game/types";
-import { ARENA_DECKS, ARENA_EMERGE_TIME, ARENA_GOOSE_WALL_Y, ARENA_HOLE_LIFETIME, ARENA_SIZE, GIFT_SPOTS, arenaClamp } from "../game/world";
+import { ARENA_DECKS, ARENA_EMERGE_TIME, ARENA_GOOSE_WALL_Y, ARENA_HOLE_LIFETIME, ARENA_SIZE, arenaClamp } from "../game/world";
 import { ArenaEffects } from "./effects";
 import type { CameraOffset } from "./music-shake";
+import { ArenaTowers } from "./towers";
 import { ACTOR_CELL, AUDIENCE_IMAGES, CROWD_ROWS, FIGHTER_IMAGES, FIGHTER_TAGS, STAGE_IMAGE, STAGE_STRIPS, audienceSize, worldY } from "./layout";
 
 const { width: WIDTH, height: HEIGHT } = ARENA_SIZE;
@@ -39,7 +39,6 @@ interface FighterView {
     shield: Sprite;
     tool: Sprite;
     label: Sprite;
-    mix: Text2D;
 }
 
 export class ArenaView {
@@ -51,6 +50,7 @@ export class ArenaView {
     private readonly floorLights: Sprite[];
     private readonly deckLights: Sprite[];
     private readonly effects: ArenaEffects;
+    private readonly towers: ArenaTowers;
     private readonly lightMaterial = Material2D.additive({ filter: "linear" });
     private readonly flying: Sprite[] = [];
     private readonly pickups: Sprite[] = [];
@@ -76,14 +76,6 @@ export class ArenaView {
             light.position = [138 + index % 6 * 137, worldY(index < 6 ? 322 : 436)];
             return light;
         });
-        GIFT_SPOTS.forEach(({ x, y }) => {
-            const cell = Path2D.roundRect([65, 33], 7, {
-                position: [x, worldY(y)], renderPriority: 2,
-                stroke: { width: 1.5, units: "px", color: "#ffdb75b0", outline: { width: 1, color: "#36253599" } },
-                fill: "#75533837",
-            });
-            scene.add(cell);
-        });
         this.deckLights = ARENA_DECKS.map(({ x, y }) => {
             const sprite = this.effect(1, 180, 86, "#ffffff", 2, this.lightMaterial);
             sprite.position = [x, worldY(y)];
@@ -108,6 +100,7 @@ export class ArenaView {
             this.createFighter(art.bot, art.tagBot, "#ff7ab5"),
         ];
         this.effects = new ArenaEffects(scene);
+        this.towers = new ArenaTowers(scene);
         this.fit();
         this.draw(match);
     }
@@ -139,6 +132,7 @@ export class ArenaView {
             const frame = Math.floor(match.elapsed * 64 / 14) % 8;
             zone.setFramePx(frame * 168, 0, 168, 66);
         });
+        this.towers.draw(match);
         this.drawFighter(this.players[0], match.player, match);
         this.drawFighter(this.players[1], match.bot, match);
         this.players[0].actor.z = match.player.y / HEIGHT;
@@ -252,12 +246,11 @@ export class ArenaView {
         const dancers = [match.player, match.bot];
         this.deckLights.forEach((light, index) => {
             const deck = ARENA_DECKS[index];
-            const mixer = dancers.find((actor) => actor.mix && Math.abs(actor.x - deck.x) <= 78);
-            light.visible = Boolean(mixer?.mix);
-            if (!mixer?.mix) return;
-            const tier = mixMultiplier(mixer.mix.streak);
-            light.color = TEAM_COLOR[mixer.id];
-            light.opacity = 0.12 + tier * 0.065;
+            const builder = dancers.find((actor) => actor.tower.state === "building" && Math.abs(actor.x - deck.x) <= 78);
+            light.visible = !!builder;
+            if (!builder) return;
+            light.color = TEAM_COLOR[builder.id];
+            light.opacity = 0.17;
         });
 
     }
@@ -269,15 +262,13 @@ export class ArenaView {
         const tool = this.item(5);
         const label = new Sprite({ texture: tag, anchor: [0.5, 0.5], size: [102, 27], renderPriority: 6 });
         this.scene.add(actor, label);
-        const mix = this.caption(19, 6);
-        mix.color = color;
-        return { actor, ring, shield, tool, label, mix };
+        return { actor, ring, shield, tool, label };
     }
 
     private drawFighter(view: FighterView, actor: Dancer, match: BattleEngine) {
         const time = match.elapsed;
         const lift = actor.air > 0 ? Math.sin((5 - actor.air) * Math.PI / 5) * 101 : 0;
-        const frame = Math.floor((time * (actor.moving ? 10 : actor.mix ? 7 : 4)) + Number(actor.id === "bot")) % 4;
+        const frame = Math.floor((time * (actor.moving ? 10 : 4)) + Number(actor.id === "bot")) % 4;
         const row = actor.attack > 0 || (!actor.moving && actor.facing === "down" && Math.floor(time) % 2 === 1)
             ? 5 : FACING_ROW[actor.facing];
         const y = actor.y - lift;
@@ -289,15 +280,6 @@ export class ArenaView {
         view.shield.position = [actor.x, worldY(y - 43)];
         view.shield.visible = actor.shield > 0;
         view.label.position = [actor.x, worldY(Math.max(22, y - 98))];
-        const mixLabel = actor.mix ? "МИКС ×" + mixMultiplier(actor.mix.streak) : "";
-        view.mix.visible = Boolean(mixLabel);
-        if (view.mix.visible) {
-            if (view.mix.text !== mixLabel) view.mix.text = mixLabel;
-            const milestone = match.events.find((event) => event.actorId === actor.id && event.type === "mixTier");
-            const age = milestone ? milestone.total - milestone.ttl : 1;
-            view.mix.scale = 1 + 0.4 * Math.max(0, 1 - age / 0.34) ** 2;
-            view.mix.position = [actor.x, worldY(Math.max(13, y - 121))];
-        }
         view.tool.visible = actor.attack > 0 && (actor.attackType === "hammer" || actor.attackType === "punch");
         if (view.tool.visible && (actor.attackType === "hammer" || actor.attackType === "punch")) {
             this.placeItem(view.tool, actor.attackType, actor.x + (actor.facing === "left" ? -31 : 31), y - 43, 39, frame);
@@ -319,9 +301,9 @@ export class ArenaView {
         }
         label.opacity = 1;
         label.color = event.color;
-        const height = event.type.startsWith("mix") ? 147 : 65;
+        const height = event.type.startsWith("tower") && event.type !== "towerPause" ? 37 : 65;
         const age = event.total - event.ttl;
-        const emphasis = event.type === "air" || event.type === "mixHit" || event.type === "pickup" ? 0.65 : 0.26;
+        const emphasis = event.type === "air" || event.type === "pickup" ? 0.65 : 0.26;
         label.scale = Math.max(1, 0.65 / this.scene.camera.zoom) * (1 + emphasis * Math.max(0, 1 - age / 0.26) ** 2);
         label.position = [event.x, worldY(Math.max(20, event.y - height - (1 - event.ttl / event.total) * 31))];
     }

@@ -1,5 +1,5 @@
 import type { BattleEngine } from "./match";
-import { ARENA_CRACK_TIME, ARENA_DROP_TIME, ARENA_EMERGE_DEPTH, ARENA_EMERGE_TIME, ARENA_GOOSE_HEIGHT, ARENA_GOOSE_WALL_Y, ARENA_HOLE_LIFETIME, ARENA_SIZE, GIFT_FLIGHT, GIFT_LIFETIME, GIFT_SPOTS, WALK, arenaClamp } from "./world";
+import { ARENA_CRACK_TIME, ARENA_DROP_TIME, ARENA_EMERGE_DEPTH, ARENA_EMERGE_TIME, ARENA_GOOSE_HEIGHT, ARENA_GOOSE_WALL_Y, ARENA_HOLE_LIFETIME, ARENA_SIZE, GIFT_FLIGHT, GIFT_LIFETIME, WALK, arenaClamp } from "./world";
 import type { Dancer, FlightKind, Hazard, Item, Point } from "./types";
 
 export function nextGift(this: BattleEngine): Item {
@@ -20,12 +20,10 @@ export function nextGift(this: BattleEngine): Item {
     return this.itemBag.pop()!;
 }
 export function throwGift(this: BattleEngine) {
-    // Start in the middle, then choose between the two cells that did not receive the last gift.
-    const previous = this.lastGiftSpot;
-    const alternative = Math.floor(this.rand() * (GIFT_SPOTS.length - 1));
-    const index = previous < 0 ? 1 : alternative < previous ? alternative : alternative + 1;
-    this.lastGiftSpot = index;
-    const target = GIFT_SPOTS[index];
+    const target = {
+        x: WALK.left + this.rand() * (WALK.right - WALK.left),
+        y: WALK.top + this.rand() * (WALK.bottom - WALK.top)
+    };
     const item = this.nextGift();
     const from = this.crowd[Math.floor(this.rand() * this.crowd.length)];
     this.flight(item === "goose" ? "gooseItem" : item, from, target, GIFT_FLIGHT, "crowd", item);
@@ -210,7 +208,7 @@ export function advanceHazards(this: BattleEngine, dt: number) {
             this.bot
         ]){
             if (actor.id === h.owner || actor.air > 0 || !this.inBlast(actor, h) || this.blocked(actor)) continue;
-            this.interruptMix(actor, true);
+            this.pauseTower(actor, true);
             const damage = Math.min(actor.score, h.kind === "goose" ? 30 : h.kind === "tomato" ? 10 : 14);
             actor.score -= damage;
             this.feedback("hit", damage ? "−" + damage : "Попадание", actor, "#ff889c");

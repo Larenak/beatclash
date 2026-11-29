@@ -1,7 +1,11 @@
 import type { BattleEngine } from "../game/match";
 
 export type Seat = "host" | "guest";
-export type RoundAction = "mix" | 0 | 1;
+export type RoundAction = "mix" | "place" | 0 | 1;
+
+export function isRoundAction(action: unknown): action is RoundAction {
+    return action === "mix" || action === "place" || action === 0 || action === 1;
+}
 export interface RoomState {
     code: string;
     guest: boolean;
