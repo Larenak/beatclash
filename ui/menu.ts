@@ -1,3 +1,5 @@
+import { analyzePickedTrack } from "../audio/analyze";
+import type { TrackRhythm } from "../audio/rhythm";
 import { customTrack, fileProblem } from "../audio/tracks";
 import type { Track } from "../audio/tracks";
 import { ARENA_SIZE, AUDIENCE_SPOTS, GIFT_POINTS, arenaDancer } from "../game/world";
@@ -47,6 +49,9 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
     const status = signal("");
     const selectingFile = signal(false);
     const previewing = signal(false);
+    const analyzing = signal(false);
+    const rhythm = signal<TrackRhythm | undefined>(undefined);
+    let analysisVersion = 0;
     let preview: AudioPlayer | undefined;
 
     function stopPreview() {
@@ -75,10 +80,29 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
             preview = undefined;
             status.value = "";
             preparePreview();
+            void analyze(file);
         } catch {
             status.value = "Не удалось открыть файл. Попробуй выбрать MP3 ещё раз.";
         } finally {
             selectingFile.value = false;
+        }
+    }
+
+    async function analyze(file: File) {
+        const version = ++analysisVersion;
+        const current = () => version === analysisVersion;
+        analyzing.value = true;
+        rhythm.value = undefined;
+        try {
+            const result = await analyzePickedTrack(file, current);
+            if (!current()) return;
+            rhythm.value = result;
+            if (!result) status.value = "Не удалось проанализировать MP3. Можно начать баттл без тряски в такт.";
+        } catch (error) {
+            if (current()) status.value = "Не удалось проанализировать MP3. Можно начать баттл без тряски в такт.";
+            console.warn("BeatClash: MP3 analysis failed", error);
+        } finally {
+            if (current()) analyzing.value = false;
         }
     }
 
@@ -111,8 +135,8 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
     }
 
     function play() {
+        if (!ready() || analyzing.value) return;
         status.value = "";
-        if (!ready()) return;
         const file = picked.value;
         if (!file) {
             void pickFile();
@@ -124,7 +148,7 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
         player.removeEventListener("completed", resetPreview);
         // Transfer the prepared player before closing the menu. Its close handler only stops previews.
         preview = undefined;
-        start(customTrack(file), device.platform === "desktop" ? undefined : player);
+        start(customTrack(file, rhythm.value), device.platform === "desktop" ? undefined : player);
     }
 
     const arena = UIColumn(
@@ -149,12 +173,18 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
         }, () => void pickFile()).named("choose-mp3"),
         UIColumn(
             UIText(() => picked.value?.name ?? "").style({ color: palette.player, fontSize: 12, lineClamp: 2 }),
+            note(() => {
+                if (analyzing.value) return "Определяем ритм трека…";
+                const result = rhythm.value;
+                if (!result) return "";
+                return result.bpm ? "≈ " + result.bpm + " BPM" : "Устойчивый темп не определился";
+            }).style({ display: () => analyzing.value || rhythm.value ? "flex" : "none" }),
             gameButton(() => previewing.value ? "Стоп" : "Послушать", togglePreview).named("preview"),
         ).style({ gap: 7, display: () => picked.value ? "flex" : "none" }),
         gameButton(() => {
             if (!ready()) return "Загрузка сцены…";
             return "▶  Начать баттл";
-        }, play, true).named("start").style({ display: () => picked.value ? "flex" : "none" }),
+        }, play, true).named("start").style({ display: () => picked.value && !analyzing.value ? "flex" : "none" }),
         UIColumn(() => {
             const message = status.value || loadMessage();
             return message ? [note(message).style({ color: palette.warning })] : [];

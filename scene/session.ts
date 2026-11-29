@@ -10,6 +10,7 @@ import type { HudState, RoundPhase } from "../ui/hud";
 import { ArenaView } from "./arena";
 import type { ArenaArt } from "./arena";
 import { MatchControls } from "./controls";
+import { musicShake } from "./music-shake";
 
 class RoundSystem extends System<"round", Scene2D> {
     tick!: (dt: number) => void;
@@ -109,7 +110,7 @@ export class MatchSession {
         const duration = this.audio.duration;
         if (duration !== undefined) this.roundLength = Math.min(this.track.duration, duration);
         this.match.update(frame, this.controls.input());
-        this.view.draw(this.match);
+        this.drawMatch();
         this.playFeedback();
         if (this.match.elapsed >= this.roundLength || this.match.ended) this.finish();
         else this.syncHud();
@@ -219,7 +220,7 @@ export class MatchSession {
         Object.assign(this.match, snapshot);
         this.audio?.monitor(Math.min(dt, 0.1));
         this.audio?.sync(snapshot.elapsed);
-        this.view.draw(this.match);
+        this.drawMatch();
         this.playFeedback();
         if (snapshot.ended) this.finish();
         else this.syncHud();
@@ -229,6 +230,12 @@ export class MatchSession {
         if (!this.online || Scene2D.active !== this.scene) return;
         this.online = undefined;
         this.scene.close();
+    }
+
+    private drawMatch() {
+        const playing = this.phase === "playing";
+        const time = playing ? this.audio?.shakeTime(this.match.elapsed) : undefined;
+        this.view.draw(this.match, musicShake(this.track?.rhythm, time), playing);
     }
 
     private leaveView() {

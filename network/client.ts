@@ -1,3 +1,5 @@
+import { analyzeMp3 } from "../audio/analyze";
+import type { TrackRhythm } from "../audio/rhythm";
 import { fileProblem } from "../audio/tracks";
 import type { Track } from "../audio/tracks";
 import type { MatchInput } from "../game/types";
@@ -189,8 +191,16 @@ export class LanRoom {
             const source = await this.request(member, "audio", {
                 headers: { "x-beatclash-revision": String(info.revision) }, timeout: 90000,
             });
-            if (this.member !== member || this.state.value?.track?.revision !== info.revision) return;
-            this.loaded.value = { name: info.name, duration: info.duration, source };
+            const current = () => this.member === member && this.state.value?.track?.revision === info.revision;
+            if (!current()) return;
+            let rhythm: TrackRhythm | undefined;
+            try {
+                rhythm = await analyzeMp3(source.bytes(), current);
+            } catch (error) {
+                console.warn("BeatClash: MP3 analysis failed", error);
+            }
+            if (!current()) return;
+            this.loaded.value = { name: info.name, duration: info.duration, source, rhythm };
             this.activeRevision = info.revision;
             this.message.value = "";
         } catch {

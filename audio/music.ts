@@ -72,6 +72,13 @@ export class RoundAudio {
         return Number.isFinite(duration) && duration > 0 ? duration : undefined;
     }
 
+    shakeTime(elapsed: number): number | undefined {
+        if (!this.player.playing) return undefined;
+        if (device.platform === "desktop" && this.measuredTime === 0) return elapsed;
+        const reported = this.player.time;
+        return Number.isFinite(reported) && reported >= 0 ? reported : undefined;
+    }
+
     get needsRetry() {
         // The desktop runtime plays audio without reporting playback position.
         return device.platform !== "desktop" && this.stalledFor >= 1.2;

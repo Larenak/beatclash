@@ -1,7 +1,11 @@
+import { ROUND_SECONDS } from "./rhythm";
+import type { TrackRhythm } from "./rhythm";
+
 export interface Track {
     name: string;
     source: ConstructorParameters<typeof AudioPlayer>[0];
     duration: number;
+    rhythm?: TrackRhythm;
 }
 
 export function fileProblem(file: File): string | null {
@@ -10,6 +14,6 @@ export function fileProblem(file: File): string | null {
     return null;
 }
 
-export function customTrack(file: File): Track {
-    return { name: file.name, source: file, duration: 75 };
+export function customTrack(file: File, rhythm?: TrackRhythm): Track {
+    return { name: file.name, source: file, duration: ROUND_SECONDS, rhythm };
 }

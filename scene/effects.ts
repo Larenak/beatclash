@@ -2,6 +2,7 @@ import type { BattleEngine } from "../game/match";
 import type { MatchEvent } from "../game/types";
 import { ARENA_DECKS, ARENA_SIZE, FLOOR_START } from "../game/world";
 import { worldY } from "./layout";
+import type { CameraOffset } from "./music-shake";
 
 const { width: WIDTH, height: HEIGHT } = ARENA_SIZE;
 const FACING_ANGLE = { right: 0, up: 90, left: 180, down: -90 };
@@ -140,7 +141,7 @@ export class ArenaEffects {
         this.scene.camera.position = [WIDTH / 2, this.cameraY];
     }
 
-    draw(match: BattleEngine) {
+    draw(match: BattleEngine, music?: CameraOffset, cameraActive = true) {
         const keys = Object.keys(this.used) as (keyof ArenaEffects["texture"])[];
         for (const kind of keys) this.used[kind] = 0;
         this.lamps.forEach((lamp, index) => {
@@ -186,7 +187,7 @@ export class ArenaEffects {
             this.flash.color = tint;
             this.flash.opacity = flash;
         }
-        this.moveCamera(kick, kickAge, side);
+        if (cameraActive) this.moveCamera(kick, kickAge, side, music);
     }
 
     private drawBurst(event: MatchEvent, burst: Burst, t: number, color: string) {
@@ -243,8 +244,8 @@ export class ArenaEffects {
         }
     }
 
-    private moveCamera(kick: number, age: number, side: number) {
-        if (kick <= 0) {
+    private moveCamera(kick: number, age: number, side: number, music?: CameraOffset) {
+        if (kick <= 0 && !music) {
             if (this.shaking) this.resetCamera();
             return;
         }
@@ -256,7 +257,8 @@ export class ArenaEffects {
         const x = side * force * Math.cos(rebound * 57);
         const y = force * 0.38 * Math.cos(rebound * 73 + 0.72);
         this.scene.camera.zoom = zoom;
-        this.scene.camera.position = [WIDTH / 2 + x / zoom, this.cameraY + y / zoom];
+        // Musical recoil is expressed in arena units, like the reference canvas.
+        this.scene.camera.position = [WIDTH / 2 + x / zoom - (music?.x ?? 0), this.cameraY + y / zoom + (music?.y ?? 0)];
     }
 
     private paint(kind: keyof ArenaEffects["texture"], x: number, y: number, w: number, h: number,

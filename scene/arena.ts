@@ -3,6 +3,7 @@ import type { BattleEngine } from "../game/match";
 import type { Dancer, MatchEvent } from "../game/types";
 import { ARENA_DECKS, ARENA_SIZE, GIFT_SPOTS } from "../game/world";
 import { ArenaEffects } from "./effects";
+import type { CameraOffset } from "./music-shake";
 import { ACTOR_CELL, AUDIENCE_IMAGES, CROWD_ROWS, FIGHTER_IMAGES, FIGHTER_TAGS, STAGE_IMAGE, STAGE_STRIPS, audienceSize, worldY } from "./layout";
 
 const { width: WIDTH, height: HEIGHT } = ARENA_SIZE;
@@ -127,7 +128,7 @@ export class ArenaView {
         this.effects.resetCamera();
     }
 
-    draw(match: BattleEngine) {
+    draw(match: BattleEngine, music?: CameraOffset, cameraActive = true) {
         const pulse = 0.5 + 0.5 * Math.sin(match.elapsed * 2.1);
         this.drawLights(match);
         this.zones.forEach((zone, index) => {
@@ -184,7 +185,7 @@ export class ArenaView {
             sprite.color = hazard.kind === "goose" ? "#e8f4cd" : "#ff6d94";
             sprite.opacity = (0.24 + (1 - hazard.time / hazard.total) * 0.66) * (0.64 + 0.36 * pulse);
         });
-        this.effects.draw(match);
+        this.effects.draw(match, music, cameraActive);
         this.renderPool(this.captions, match.events.filter(({ text }) => text.length > 0), () => this.caption(20, 7), (label, event) => {
             this.drawEvent(label, event);
         });

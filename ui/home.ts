@@ -196,6 +196,10 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
                 heading(() => "Код " + (room.view()?.code ?? "")),
                 UIRow(member(true), member(false)).style({ gap: 6 }),
                 note(() => room.view()?.track?.name ?? "Первый трек выбирает хост.").style({ lineClamp: 2 }),
+                note(() => {
+                    const bpm = room.track()?.rhythm?.bpm;
+                    return bpm ? "≈ " + bpm + " BPM" : "";
+                }).style({ display: () => room.track()?.rhythm?.bpm ? "flex" : "none" }),
                 arcadeButton(() => room.working() ? "Загрузка…" : room.view()?.track ? "Заменить MP3" : "Выбрать MP3",
                     () => void room.pickTrack(), "room-track", () => !room.working()).style({
                     display: () => room.seat === "host" && room.view()?.startsIn === null ? "flex" : "none",
