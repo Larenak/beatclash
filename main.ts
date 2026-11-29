@@ -4,6 +4,8 @@ import { MatchSession } from "./scene/session";
 import { createHome } from "./ui/home";
 import { createMenu } from "./ui/menu";
 
+theme({ fontFamily: font("./assets/ui/Monocraft.ttf") });
+
 const ready = signal(false);
 const loadMessage = signal("");
 const muted = signal(localStorage.getItem("beatclash-muted") === "1");
@@ -15,14 +17,20 @@ function setMuted(value: boolean) {
 }
 
 const room = new LanRoom(
-    (track, connection) => session?.start(track, undefined, connection),
+    (track, connection) => {
+        home.closeRoom();
+        session?.start(track, undefined, connection);
+    },
     () => {
         session?.networkDisconnected();
         home.restoreRoom();
     },
 );
 const home = createHome(room, () => solo.open(), () => ready.value, () => muted.value, () => setMuted(!muted.value));
-const solo = createMenu((track, player) => session?.start(track, player), () => ready.value, () => loadMessage.value,
+const solo = createMenu((track, player) => {
+    solo.close();
+    session?.start(track, player);
+}, () => ready.value, () => loadMessage.value,
     () => home.open(), () => muted.value);
 if (/[?&]beatclash=lan(?:&|#|$)/.test(app.launchUrl ?? "")) home.openOnline();
 else home.open();

@@ -1,113 +1,87 @@
-import { ACTOR_CELL, AUDIENCE_IMAGES, FIGHTER_IMAGES } from "../scene/layout";
-
+const duration = 8.8;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const ease = (n: number) => clamp(n) ** 2 * (3 - 2 * clamp(n));
+const mix = (a: number, b: number, u: number) => a + (b - a) * u;
+const horizontal = (x: number) => 100 * x / 768 + "%";
+const vertical = (y: number) => 100 * y / 432 + "%";
 
-export function attractMode(muted: () => boolean) {
-    const clock = signal(0);
+function titlePose(t: number) {
+    const cart = -768 * (1 - clamp(t / 1.15)) ** 3;
+    const wheels = cart + 768 * clamp((t - 6.15) / 0.95) ** 2;
+    const step = 5 * clamp((t - 1.12) / 2.65);
+    const index = Math.min(4, Math.floor(step));
+    const lift = Math.sin(Math.PI * (step - index));
+    let x = mix(878, 632, (index + ease(step - index)) / 5);
+    let foot = mix(171, 206, step / 5) - lift * 12;
+    let width = mix(168, 227, step / 5);
+    let angle = (index % 2 ? 7 : -7) * lift;
+    if (t >= 3.77) {
+        const u = clamp((t - 3.97) / 0.92);
+        x = mix(632, 384, ease(u));
+        foot = mix(206, 196, u) - 91 * 4 * u * (1 - u);
+        width = mix(227, 328, ease(u));
+        angle = -10 * Math.sin(2 * Math.PI * u);
+    }
+    const impact = Math.PI * clamp((t - 4.89) / 0.30);
+    return { cart, wheels, x, foot, width, angle, squash: 1 - 0.12 * Math.sin(impact) };
+}
+
+export function menuIntro(muted: () => boolean) {
+    const time = signal(duration);
+    const pose = () => titlePose(time.value);
+    const wheel = (offset: number) => UIImage(asset("../assets/ui/cart-wheel.png")).style({
+        position: "absolute", width: horizontal(37), height: vertical(37),
+        left: () => horizontal(384 + pose().wheels + offset - 18.5), top: vertical(258),
+        transform: () => "rotate(" + Math.round(time.value * 490) + "deg)",
+    });
+    const axle = UIBox().style({
+        position: "absolute", left: () => horizontal(384 + pose().wheels - 118), top: vertical(265),
+        width: horizontal(236), height: vertical(5), bgColor: "#48354b",
+    });
+    const clash = UIImage(asset("../assets/ui/title-clash.png")).style({
+        position: "absolute", left: () => horizontal(208 + pose().cart),
+        top: () => vertical(265 - 73 * pose().squash), width: horizontal(352),
+        height: () => vertical(73 * pose().squash), objectFit: "fill",
+    });
+    const dance = UIImage(asset("../assets/ui/title-dance.png")).style({
+        position: "absolute", left: () => horizontal(pose().x - pose().width / 2),
+        top: () => vertical(pose().foot - pose().width * 285 / 1389 * pose().squash),
+        width: () => horizontal(pose().width), height: () => vertical(pose().width * 285 / 1389 * pose().squash),
+        transform: () => "rotate(" + pose().angle.toFixed(2) + "deg)", objectFit: "fill",
+    });
+    const fit = () => Math.min((device.width || 768) / 768, (device.height || 432) / 432);
+    const scale = signal(fit());
+    device.addEventListener("resize", () => { scale.value = fit(); });
+    const stage = UIBox(axle, wheel(-118), wheel(116), clash, dance).style({
+        width: () => Math.round(768 * scale.value), height: () => Math.round(432 * scale.value), overflow: "hidden",
+    });
+    const background = UIBox(stage).style({ justifyContent: "center", alignItems: "center" });
     let timer: ReturnType<typeof setInterval> | undefined;
-    let began = 0, nextFrame = -1, sounded = false;
+    let soundTimer: ReturnType<typeof setTimeout> | undefined;
     let horn: AudioPlayer | undefined;
-    const figures: { image: ReturnType<typeof UIImage>; phase: number; row: number }[] = [];
-    function figure(source: string, size: number, row: number, phase: number) {
-        const image = UIImage(source).setSourceRect(0, row * ACTOR_CELL, ACTOR_CELL, ACTOR_CELL)
-            .style({ width: size, height: size, flexShrink: 0 });
-        figures.push({ image, phase, row });
-        return image;
-    }
-
-    function cabinet(label: string, name: string, onPress: () => void, second = false) {
-        const dancer = figure(second ? FIGHTER_IMAGES.bot : FIGHTER_IMAGES.player, 58, 5, second ? 2 : 0);
-        const color = second ? "#ff92ab" : "#78efdb";
-        return UIButton(UIRow(
-            UIBox(dancer).style({ width: 62, height: 48, alignItems: "center", justifyContent: "center" }),
-            UIText(label).style({ flex: 1, color: "#fff2d2", fontSize: 23, fontWeight: 800 }),
-            UIText("›").style({ color, fontSize: 31, fontWeight: 800 }),
-        ).style({ width: "100%", alignItems: "center", gap: 9, paddingRight: 14 })).named(name).onClick(onPress).style({
-            width: "100%", minHeight: 55, borderRadius: 7, borderWidth: 3, borderColor: color,
-            bgGradient: second ? "linear-gradient(105deg, #632d51, #34172f 75%, #602044)" : "linear-gradient(105deg, #24575f, #172f3c 75%, #225567)",
-            $pressed: { transform: "translateY(3px) scale(0.98)", bgColor: "#5e465a" },
-        });
-    }
-    const wheel = (left: `${number}%`) => UIImage(asset("../assets/ui/cart-wheel.png")).style({
-        position: "absolute", left, top: "72%", width: 27, height: 27,
-        transform: () => "rotate(" + (clock.value < 1.15 ? clock.value * 530 : Math.max(0,clock.value - 6.15) * 760 + 610) + "deg)",
-    });
-    const rig = () => {
-        const t = clamp(clock.value / 1.15);
-        return -Math.max(device.width, 400) * (1 - t) ** 3;
-    };
-    const smoke = Array.from({length: 6}, (_, i) => UIBox().style({
-        position: "absolute", left: (7 + i * 3) + "%", top: "78%", width: 12 + i * 2, height: 12 + i * 2,
-        borderRadius: 20, bgColor: i % 2 ? "#bfb8bb" : "#e6dcd1",
-        transform: () => {
-            const u = (clock.value * 1.7 + i / 6) % 1;
-            return "translateX(" + (-55 * u) + "px) translateY(" + (-25 * u) + "px) scale(" + (0.5 + u) + ")";
-        },
-        opacity: () => (clock.value < 1.3 || clock.value > 6.15 && clock.value < 7.1) ? .6 * (1 - (clock.value * 1.7 + i / 6) % 1) : 0,
-    }));
-    function restart() {
-        horn?.stop();
-        sounded = false;
-        began = Date.now();
-        clock.value = 0;
-        // Start inside the tap to unlock the player on mobile browsers.
-        if (!muted()) {
-            try {
-                horn ??= new AudioPlayer(asset("../assets/set/forklift.mp3"));
-                horn.volume = 0;
-                horn.play();
-                horn.pause();
-                horn.time = 0;
-            } catch {}
-        }
-    }
-    const title = UIButton(UIBox(
-        UIBox(...smoke, wheel("16%"), wheel("74%")).style({
-            position: "absolute", top: 0, left: 0, width: "100%", height: "100%",
-            display: () => clock.value < 7.15 ? "flex" : "none",
-            transform: () => "translateX(" + (rig() + Math.max(device.width, 400) * clamp((clock.value - 6.15) / 0.95) ** 2) + "px)",
-        }),
-        UIImage(asset("../assets/ui/title-roll.png")).style({ width: "100%", aspectRatio: 6.26, transform: () => "translateX(" + rig() + "px)" }),
-    ).style({ width: "100%", aspectRatio: 5.4, justifyContent: "flex-start" })).onClick(restart).named("title-replay").style({
-        width: "85%", maxWidth: 530, bgColor: "#00000000", padding: 0,
-    });
-    const crowd = [
-        [16,43,31], [75,43,29], [8,51,40], [82,51,39],
-        [0,65,57], [86,66,58], [9,83,81], [76,86,79],
-    ].map(([x,y,size], i) => figure(AUDIENCE_IMAGES[i % AUDIENCE_IMAGES.length], size, i % 4, i)
-        .style({ position: "absolute", left: x+"%", top: y+"%" }));
-    const backdrop = UIBox(
-        UIImage(asset("../assets/ui/club-depth.png")).style({ width: "100%", height: "100%" }), ...crowd,
-    ).style({ position: "absolute", left: 0, top: 0, width: "100%", height: "100%" });
-
-    function open() {
-        if (timer !== undefined) return;
-        if (!began) began = Date.now();
-        timer = setInterval(() => {
-            const t = (Date.now() - began) / 1000;
-            if (clock.value < 7.2 || t < 7.2) clock.value = t;
-            if (t >= 1.15 && !sounded) {
-                sounded = true;
-                if (t < 1.5 && !muted()) {
-                    try {
-                        horn ??= new AudioPlayer(asset("../assets/set/forklift.mp3"));
-                        horn.volume = 0.33;
-                        horn.time = 0;
-                        horn.play();
-                    } catch {}
-                }
-            }
-            const frame = Math.floor(t * 4) % 4;
-            if (frame !== nextFrame) {
-                for (const {image, phase, row} of figures) image.setSourceRect((frame + phase) % 4 * ACTOR_CELL, row * ACTOR_CELL, ACTOR_CELL, ACTOR_CELL);
-                nextFrame = frame;
-            }
-        }, 50);
-    }
-    function close() {
+    function stop() {
         if (timer !== undefined) clearInterval(timer);
-        timer = undefined;
+        if (soundTimer !== undefined) clearTimeout(soundTimer);
+        timer = soundTimer = undefined;
         horn?.stop();
+        time.value = duration;
     }
-    return { title, backdrop, cabinet, open, close };
+    function start() {
+        stop();
+        const began = Date.now();
+        time.value = 0;
+        timer = setInterval(() => {
+            const elapsed = (Date.now() - began) / 1000;
+            if (elapsed >= duration) stop();
+            else time.value = elapsed;
+        }, 1000 / 60);
+        soundTimer = setTimeout(() => {
+            if (muted()) return;
+            horn ??= new AudioPlayer(asset("../assets/set/forklift.mp3"));
+            horn.volume = 0.33;
+            horn.time = 0;
+            horn.play();
+        }, 1150);
+    }
+    return { background, start, stop };
 }
