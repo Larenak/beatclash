@@ -105,11 +105,15 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
             previewError.value = "Не удалось прослушать трек.";
         }
     }
+    const waitingForReady = () => {
+        const state = room.view();
+        return state !== null && state.startsIn == null;
+    };
     const music = UIColumn(
         trackPicker({
             online: true, uploadLabel: () => room.working() ? "Загрузка…" : room.view()?.track ? "Заменить MP3" : "Загрузить MP3",
             upload: () => void room.pickTrack(), choose: id => void room.chooseCatalog(id),
-            editable: () => room.seat === "host" && room.view()?.startsIn === null, busy: room.working,
+            editable: () => waitingForReady() && room.seat === "host", busy: room.working,
         }),
         note(() => room.view()?.track?.name ?? (room.seat === "host" ? "Выбери трек для обоих игроков" : "Хост выбирает трек. Он загрузится автоматически."))
             .style({ color: palette.player, lineClamp: 2 }),
@@ -118,7 +122,7 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
             .style({ display: () => room.track() ? "flex" : "none" }),
         note(() => previewError.value).style({ display: () => previewError.value ? "flex" : "none" }),
     ).style({ gap: 6 });
-    const readyEnabled = () => ready() && !!room.track() && !room.working() && room.view()?.startsIn === null;
+    const readyEnabled = () => ready() && !!room.track() && !room.working() && waitingForReady();
     const actions = UIColumn(
         gameButton(() => (room.seat === "host" ? room.view()?.hostReady : room.view()?.guestReady) ? "Отменить готовность" : "Готов", () => {
             if (readyEnabled()) void room.ready();

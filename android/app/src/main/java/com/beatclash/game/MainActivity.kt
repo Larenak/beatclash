@@ -9,8 +9,11 @@
 package com.beatclash.game
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -26,16 +29,30 @@ class MainActivity : AppCompatActivity() {
             val bars = WindowCompat.getInsetsController(window, window.decorView)
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else if (::viewModel.isInitialized) {
+            viewModel.clearTouches()
         }
     }
 
     lateinit var viewModel: AppViewModel
+    private lateinit var gameView: LeCodesView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val params = window.attributes
+            params.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            window.attributes = params
+        }
         viewModel = ViewModelProvider(this)[AppViewModel::class.java]
-        setContentView(LeCodesView(engine = viewModel.engine, context = applicationContext))
+        gameView = LeCodesView(engine = viewModel.engine, context = applicationContext)
+        setContentView(gameView)
 
         viewModel.engine.setLanguage(resources.configuration.locales[0]?.language ?: "en")
 
@@ -64,6 +81,11 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (::gameView.isInitialized) viewModel.recordTouches(event, gameView)
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onResume() {
         super.onResume()
         LeCodesRuntime.setForeground(true)
@@ -72,6 +94,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        viewModel.clearTouches()
         LeCodesRuntime.setForeground(false)
         viewModel.engine.pause()
     }
