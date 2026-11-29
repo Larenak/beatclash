@@ -1,10 +1,11 @@
 import { analyzePickedTrack } from "../audio/analyze";
 import type { TrackRhythm } from "../audio/rhythm";
-import { customTrack, fileProblem } from "../audio/tracks";
+import { catalog, catalogTrack } from "../audio/catalog";
+import { customTrack, fileProblem, pickMp3 } from "../audio/tracks";
 import type { Track } from "../audio/tracks";
-import { ARENA_SIZE, AUDIENCE_SPOTS, GIFT_POINTS, arenaDancer } from "../game/world";
+import { ARENA_SIZE, AUDIENCE_SPOTS, arenaDancer } from "../game/world";
 import { ACTOR_CELL, AUDIENCE_IMAGES, CROWD_ROWS, FIGHTER_IMAGES, FIGHTER_TAGS, STAGE_IMAGE, STAGE_STRIPS, audienceSize } from "../scene/layout";
-import { ITEM_ICONS } from "./art";
+import { roundGuide } from "./guide";
 import { arenaTag, scoreboard } from "./hud";
 import { gameButton, note, palette } from "./theme";
 
@@ -46,6 +47,9 @@ export function arenaPreview(decorative = false) {
 
 export function createMenu(start: (track: Track, player?: AudioPlayer) => void, ready: () => boolean, loadMessage: () => string, back: () => void, muted: () => boolean) {
     const picked = signal<File | null>(null);
+    const builtIn = signal<Track | undefined>(undefined);
+    const browsing = signal(false);
+    let pendingTrack: Track | undefined;
     const status = signal("");
     const selectingFile = signal(false);
     const previewing = signal(false);
@@ -68,7 +72,7 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
         if (selectingFile.value) return;
         selectingFile.value = true;
         try {
-            const file = await openFilePicker({ accept: ".mp3,audio/mpeg" });
+            const file = await pickMp3();
             if (!file) return;
             const problem = fileProblem(file);
             if (problem) {
@@ -76,10 +80,12 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
                 return;
             }
             stopPreview();
+            preview?.removeEventListener("completed", resetPreview);
             picked.value = file;
+            builtIn.value = pendingTrack = undefined;
+            browsing.value = false;
             preview = undefined;
             status.value = "";
-            preparePreview();
             void analyze(file);
         } catch {
             status.value = "Не удалось открыть файл. Попробуй выбрать MP3 ещё раз.";
@@ -97,6 +103,7 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
             const result = await analyzePickedTrack(file, current);
             if (!current()) return;
             rhythm.value = result;
+            if (pendingTrack?.source === file) pendingTrack.rhythm = result;
             if (!result) status.value = "Не удалось проанализировать MP3. Можно начать баттл без тряски в такт.";
         } catch (error) {
             if (current()) status.value = "Не удалось проанализировать MP3. Можно начать баттл без тряски в такт.";
@@ -106,11 +113,27 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
         }
     }
 
+    function chooseSong(id: string) {
+        stopPreview();
+        preview?.removeEventListener("completed", resetPreview);
+        preview = undefined;
+        pendingTrack = undefined;
+        analysisVersion++;
+        analyzing.value = false;
+        picked.value = null;
+        builtIn.value = catalogTrack(id);
+        rhythm.value = builtIn.value?.rhythm;
+        browsing.value = false;
+        status.value = "";
+    }
+
     function preparePreview() {
         if (preview) return preview;
-        const file = picked.value;
+        const file = builtIn.value?.source ?? picked.value;
         if (!file) return undefined;
-        const player = new AudioPlayer(file);
+        let player: AudioPlayer;
+        try { player = new AudioPlayer(file); }
+        catch { status.value = "Плеер не открыл аудио. Выбери другой MP3 или трек из фонотеки."; return; }
         player.volume = muted() ? 0 : 1;
         player.addEventListener("completed", resetPreview);
         preview = player;
@@ -135,10 +158,11 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
     }
 
     function play() {
-        if (!ready() || analyzing.value) return;
+        if (!ready()) return;
         status.value = "";
         const file = picked.value;
-        if (!file) {
+        const track = builtIn.value ?? (file && customTrack(file, rhythm.value));
+        if (!track) {
             void pickFile();
             return;
         }
@@ -148,7 +172,8 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
         player.removeEventListener("completed", resetPreview);
         // Transfer the prepared player before closing the menu. Its close handler only stops previews.
         preview = undefined;
-        start(customTrack(file, rhythm.value), device.platform === "desktop" ? undefined : player);
+        if (analyzing.value) pendingTrack = track;
+        start(track, device.platform === "desktop" ? undefined : player);
     }
 
     const arena = UIColumn(
@@ -171,8 +196,10 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
             const file = picked.value;
             return file ? "Заменить MP3" : "Выбрать свой MP3";
         }, () => void pickFile()).named("choose-mp3"),
+        gameButton(() => browsing.value ? "Свернуть фонотеку" : "Фонотека · 10 треков", () => { browsing.value = !browsing.value; }).named("catalog"),
+        UIColumn(() => browsing.value ? catalog.map(song => gameButton(song.name + " · " + song.bpm, () => chooseSong(song.id)).named("song-" + song.id)) : []).style({ gap: 4 }),
         UIColumn(
-            UIText(() => picked.value?.name ?? "").style({ color: palette.player, fontSize: 12, lineClamp: 2 }),
+            UIText(() => builtIn.value?.name ?? picked.value?.name ?? "").style({ color: palette.player, fontSize: 12, lineClamp: 2 }),
             note(() => {
                 if (analyzing.value) return "Определяем ритм трека…";
                 const result = rhythm.value;
@@ -180,36 +207,21 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
                 return result.bpm ? "≈ " + result.bpm + " BPM" : "Устойчивый темп не определился";
             }).style({ display: () => analyzing.value || rhythm.value ? "flex" : "none" }),
             gameButton(() => previewing.value ? "Стоп" : "Послушать", togglePreview).named("preview"),
-        ).style({ gap: 7, display: () => picked.value ? "flex" : "none" }),
+        ).style({ gap: 7, display: () => picked.value || builtIn.value ? "flex" : "none" }),
         gameButton(() => {
             if (!ready()) return "Загрузка сцены…";
             return "▶  Начать баттл";
-        }, play, true).named("start").style({ display: () => picked.value && !analyzing.value ? "flex" : "none" }),
+        }, play, true).named("start").style({ display: () => picked.value || builtIn.value ? "flex" : "none" }),
         UIColumn(() => {
             const message = status.value || loadMessage();
             return message ? [note(message).style({ color: palette.warning })] : [];
         }).style({ display: () => status.value || loadMessage() ? "flex" : "none" }),
-        note("У пульта нажми «Микс». Лови зелёную зону и собирай серию.").style({ fontSize: 11 }),
-        note("75 секунд на раунд").style({ fontSize: 10 }),
+        roundGuide(),
     ).style({
         width: 252, padding: 13, gap: 8, bgGradient: "linear-gradient(145deg, #221824, #19141e)",
         borderColor: palette.line, borderWidth: 1, borderRadius: 8,
         $portrait: { width: "100%" },
     });
-
-    const instructions = UIColumn(
-        UIText("Предметы с танцпола").style({ fontSize: 18, fontWeight: 800, color: palette.text }),
-        note("Подбери подарок на золотой точке и получи +" + GIFT_POINTS + " очков.").style({ fontSize: 11 }),
-        UIRow(...[
-            ["cross", "Крест", "Щит на 10 секунд"],
-            ["goose", "Гусь", "Проламывает стену"],
-            ["hammer", "Кувалда", "Подбрасывает соперника"],
-        ].map(([kind, name, description]) => UIColumn(
-            UIImage(ITEM_ICONS[kind as "cross" | "goose" | "hammer"]).style({ width: 42, height: 42 }),
-            UIText(name).style({ color: palette.text, fontSize: 12, fontWeight: 700, textAlign: "center" }),
-            note(description).style({ fontSize: 10 }),
-        ).style({ alignItems: "center", gap: 3, flex: 1, minWidth: 0, padding: 4, borderRadius: 7, bgColor: palette.panel }))).style({ gap: 6 }),
-    ).style({ gap: 8 });
 
     const screen = UIScreen(UIScrollable(
         UIColumn(
@@ -220,7 +232,6 @@ export function createMenu(start: (track: Track, player?: AudioPlayer) => void, 
                 }),
             ).style({ alignItems: "center", justifyContent: "space-between", paddingVertical: 8 }),
             UIRow(arena, music).style({ alignItems: "flex-start", gap: 10, $portrait: { flexDirection: "column" } }),
-            instructions,
             gameButton("‹  Главное меню", back).named("solo-back"),
         ).style({ width: "100%", maxWidth: 1140, alignSelf: "center", gap: 11, padding: 10 }),
     ).style({

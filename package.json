@@ -2,12 +2,17 @@
   "name": "beatclash-lan",
   "private": true,
   "scripts": {
+    "build": "tsc network/room-server.ts --target ES2020 --module commonjs --strict --skipLibCheck --outDir dist/lan-engine",
+    "start": "node scripts/production.mjs",
     "lan": "node scripts/lan.mjs",
-    "online": "node scripts/lan.mjs --online"
+    "online": "node scripts/lan.mjs --online",
+    "postinstall": "node scripts/soundtrack.mjs"
   },
   "dependencies": {
     "lecodes-cli": "2.14.10",
     "typescript": "5.9.3",
-    "music-metadata": "11.12.0"
+    "music-metadata": "11.12.0",
+    "ws": "8.20.1",
+    "lamejs": "1.2.1"
   }
 }

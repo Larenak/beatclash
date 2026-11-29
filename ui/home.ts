@@ -1,8 +1,10 @@
 import type { LanRoom } from "../network/client";
-import { ACTOR_CELL, AUDIENCE_IMAGES, FIGHTER_IMAGES, STAGE_IMAGE } from "../scene/layout";
+import { attractMode } from "./attract";
+import { catalog } from "../audio/catalog";
 import { PORTRAITS } from "./art";
-import { arenaPreview } from "./menu";
 import { note, palette } from "./theme";
+import { movementSetting } from "./preferences";
+import { roundGuide } from "./guide";
 
 type Page = "home" | "play" | "settings" | "online" | "join" | "room" | "server";
 
@@ -24,44 +26,14 @@ function heading(text: string | (() => string)) {
     });
 }
 
-function portraitClub() {
-    const band = (sourceTop: number, sourceHeight: number, top: number, height: number, sourceX = 228, width = 504) =>
-        UIImage(STAGE_IMAGE).setSourceRect(sourceX, sourceTop, width, sourceHeight).style({
-            position: "absolute", left: 0, width: "100%", top: `${top}%`, height: `${height}%`,
-        });
-    const sprite = (image: string, left: number, top: number, size: number, row = 0) =>
-        UIImage(image).setSourceRect(0, row * ACTOR_CELL, ACTOR_CELL, ACTOR_CELL).style({
-            position: "absolute", left: `${left}%`, top: `${top}%`, width: size, height: size,
-        });
-
-    return UIBox(
-        band(0, 27, 0, 6),
-        band(48, 132, 6, 13, 25, 263),
-        band(26, 162, 19, 18),
-        band(188, 162, 37, 7),
-        band(350, 49, 44, 5, 114, 732),
-        ...Array.from({ length: 6 }, (_, i) => band(399, 69, 49 + i * 8.5, 8.6, 115, 730)),
-        sprite(FIGHTER_IMAGES.player, 14, 30.8, 78),
-        sprite(FIGHTER_IMAGES.bot, 70, 30.8, 78),
-        ...[
-            { top: 48.5, spots: [0, 24, 41, 59, 86] },
-            { top: 57, spots: [-1, 87] },
-            { top: 64, spots: [2, 85] },
-            { top: 71, spots: [-1, 17, 43, 66, 87] },
-            { top: 78, spots: [5, 27, 51, 76] },
-            { top: 85, spots: [0, 16, 39, 64, 87] },
-            { top: 92, spots: [8, 27, 54, 75, 89] },
-        ].flatMap(({ top, spots }, row) => spots.map((left, column) => {
-            const index = row + column * 3;
-            return sprite(AUDIENCE_IMAGES[index % AUDIENCE_IMAGES.length],
-                left, top + (column % 3) * 0.8, 47 + index % 4 * 2, (row + column) % 4);
-        })),
-    ).style({ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "none", $portrait: { display: "flex" } });
-}
-
 export function createHome(room: LanRoom, solo: () => void, ready: () => boolean,
     muted: () => boolean, toggleSound: () => void) {
     const page = signal<Page>("home");
+    const intro = attractMode(muted);
+    const browse = signal(false);
+    const lobbyGuide = roundGuide();
+    const play = intro.cabinet("Играть", "play", () => go("play"));
+    const settings = intro.cabinet("Настройки", "settings", () => go("settings"), true);
     let codeInput: UIInput | undefined;
     let serverInput: UIInput | undefined;
     let visible = false;
@@ -76,7 +48,9 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
             serverInput = undefined;
             input?.blur();
         }
+        browse.value = false;
         page.value = to;
+        if (visible) { if (to === "home") intro.open(); else intro.close(); }
     };
     const roomStatus = () => note(room.status).style({ color: palette.warning, display: () => room.status() ? "flex" : "none" });
     const connect = async (host: boolean, code = "") => {
@@ -112,7 +86,7 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
                     width: 36, height: 36, alignItems: "center", justifyContent: "center",
                     bgColor: "#701c41", borderRadius: 4,
                     display: () => !host && room.seat === "host" && present() &&
-                        (room.view()?.startsIn === null || room.view()?.round?.ended) ? "flex" : "none",
+                        (room.view()?.startsIn === null || room.view()?.finished || room.view()?.round?.ended) ? "flex" : "none",
                 }),
         ).style({ flex: 1, minWidth: 0, gap: 7, alignItems: "center", padding: 6, bgColor: "#28192f", borderRadius: 5 });
     };
@@ -123,8 +97,7 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
     const content = UIColumn(() => {
         switch (page.value) {
             case "home": return [
-                arcadeButton("▶  Играть", () => go("play"), "play"),
-                arcadeButton("⚙  Настройки", () => go("settings"), "settings"),
+                play, settings,
             ];
             case "play": return [
                 heading("Режим игры"),
@@ -135,6 +108,7 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
             case "settings": return [
                 heading("Настройки"),
                 arcadeButton(() => muted() ? "Звук выключен" : "Звук включён", toggleSound, "sound-setting"),
+                movementSetting(),
                 arcadeButton("‹  Назад", back, "back"),
             ];
             case "online": return [
@@ -194,19 +168,23 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
             }
             case "room": return [
                 heading(() => "Код " + (room.view()?.code ?? "")),
-                UIRow(member(true), member(false)).style({ gap: 6 }),
-                note(() => room.view()?.track?.name ?? "Первый трек выбирает хост.").style({ lineClamp: 2 }),
+                note(() => room.view()?.track?.name ?? (room.seat === "host" ? "Выбери трек для обоих игроков" : "Хост выбирает трек. Он загрузится автоматически.")).style({ lineClamp: 2 }),
                 note(() => {
                     const bpm = room.track()?.rhythm?.bpm;
                     return bpm ? "≈ " + bpm + " BPM" : "";
                 }).style({ display: () => room.track()?.rhythm?.bpm ? "flex" : "none" }),
-                arcadeButton(() => room.working() ? "Загрузка…" : room.view()?.track ? "Заменить MP3" : "Выбрать MP3",
+                UIRow(arcadeButton(() => room.working() ? "Загрузка…" : room.view()?.track ? "Заменить MP3" : "Загрузить MP3",
                     () => void room.pickTrack(), "room-track", () => !room.working()).style({
-                    display: () => room.seat === "host" && room.view()?.startsIn === null ? "flex" : "none",
+                    flex: 1,
                 }),
+                arcadeButton(() => browse.value ? "Свернуть" : "Фонотека", () => { browse.value = !browse.value; }, "room-catalog", () => !room.working())
+                    .style({ flex: 1 })).style({ gap: 6, display: () => room.seat === "host" && room.view()?.startsIn === null ? "flex" : "none" }),
+                ...(browse.value && room.seat === "host" && room.view()?.startsIn === null ? catalog.map(song =>
+                    arcadeButton(song.name + " · " + song.bpm, () => { browse.value = false; void room.chooseCatalog(song.id); }, "room-song-" + song.id)) : []),
+                UIRow(member(true), member(false)).style({ gap: 6 }),
                 note(() => {
                     const state = room.view();
-                    if (state?.round?.ended) return "Ожидаем возвращения второго игрока.";
+                    if ((state?.finished || state?.round?.ended)) return "Ожидаем возвращения второго игрока.";
                     if (state?.startsIn != null) return "Старт через " + Math.max(1, Math.ceil(state.startsIn / 1000));
                     if (state?.track && !room.track()) return "Загружаем трек…";
                     if (!state?.guest) return "Передай код второму игроку.";
@@ -215,6 +193,8 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
                 roomStatus(),
                 arcadeButton(readyLabel, () => void room.ready(), "room-ready", readyEnabled)
                     .style({ display: () => room.view()?.startsIn === null ? "flex" : "none" }),
+                lobbyGuide,
+                note(() => room.latency.value === null ? "" : "Пинг · " + room.latency.value + " мс").style({ display: () => room.latency.value === null ? "none" : "flex" }),
                 arcadeButton("Выйти", back, "leave-room"),
             ];
         }
@@ -222,32 +202,30 @@ export function createHome(room: LanRoom, solo: () => void, ready: () => boolean
 
     const screen = UIScreen(
         UIBox(
-            UIBox(arenaPreview(true)).style({
-                position: "absolute", top: 0, left: 0, width: "100%",
-                $portrait: { display: "none" },
-            }),
-            portraitClub(),
-            UIRow(UIImage(asset("../assets/ui/logo.png")).style({
-                width: "84%", maxWidth: 475, aspectRatio: 7.24, flexShrink: 0,
-            })).style({ position: "absolute", top: "9%", width: "100%", justifyContent: "center" }),
+            intro.backdrop,
+            UIRow(intro.title).style({ position: "absolute", top: "8%", width: "100%", justifyContent: "center",
+                display: () => page.value === "home" ? "flex" : "none" }),
             UIScrollable(UIColumn(
                 UIBox(content).style({
-                    width: "100%", maxWidth: () => page.value === "room" ? 408 : 330, padding: 10,
+                    width: "100%", maxWidth: () => page.value === "room" ? 540 : 330, padding: 10,
                     bgColor: () => page.value === "home" ? "#00000000" : "#160d20ed",
                     borderColor: "#693557", borderWidth: () => page.value === "home" ? 0 : 1, borderRadius: 7,
                 }),
             ).style({ width: "100%", alignItems: "center", paddingHorizontal: 12, paddingBottom: 12 }))
                 .style({
                     position: "absolute", left: 0, right: 0, bottom: 0, showScrollbar: false,
-                    top: () => page.value === "home" ? "56%" : "22%",
+                    top: () => page.value === "home" ? "56%" : page.value === "room" ? "2%" : "14%",
                 }),
         ).style({
             width: "100%", height: "100%", overflow: "hidden",
             bgGradient: "linear-gradient(180deg, #111421, #223c55 58%, #3292b9)",
         }),
     ).style({ bgColor: "#111421" }).named("beatclash-home").onBack(back)
-        .onOpen(() => { visible = true; })
-        .onClose(() => { visible = false; codeInput?.blur(); serverInput?.blur(); });
+        .onOpen(() => { visible = true; if (page.value === "home") intro.open(); })
+        .onClose(() => { intro.close(); visible = false; codeInput?.blur(); serverInput?.blur(); });
+
+    app.addEventListener("pause", () => intro.close());
+    app.addEventListener("resume", () => { if (visible && page.value === "home") intro.open(); });
 
     function show(to: Page) {
         go(to);
