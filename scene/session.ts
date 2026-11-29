@@ -320,7 +320,7 @@ export class MatchSession {
             }
             if (event.type === "pickup") this.audio?.effect("pickup");
             else if (event.type === "gooseBreach") this.audio?.effect("breach");
-            else if (event.type === "hit" || event.type === "stun" || event.type === "air" || event.type === "towerBreak") this.audio?.effect("hit");
+            else if (event.type === "hit" || event.type === "stun" || event.type === "slip" || event.type === "air" || event.type === "towerBreak") this.audio?.effect("hit");
             else if (event.type === "shield" || event.type === "block") this.audio?.effect("shield");
         }
         if (this.online) this.networkEvents = seen;

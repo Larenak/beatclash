@@ -5,6 +5,8 @@ export const ITEM_ICONS: Record<Item | "punch", string> = {
     cross: asset("../assets/ui/item-cross.png"),
     hammer: asset("../assets/ui/item-hammer.png"),
     goose: asset("../assets/ui/item-goose.png"),
+    tornado: asset("../assets/ui/item-tornado.png"),
+    banana: asset("../assets/ui/item-banana.png"),
 };
 
 export const DIRECTION_ICONS: Record<Direction, [normal: string, pressed: string]> = {

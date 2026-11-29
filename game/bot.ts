@@ -4,7 +4,7 @@ import type { Dancer, Hazard, Item, Point } from "./types";
 import { ARENA_DECKS, BOT_CONTEST_SPEED, BOT_SPEED, GIFT_LIFETIME, GIFT_POINTS, PICKUP_RADIUS, PLAYER_SPEED,
     TOWER_SITES, VERTICAL_SPEED_RATIO, WALK, arenaClamp, arenaDistance, arenaFree, travelDistance } from "./world";
 
-const ITEM_VALUE: Record<Item, number> = { cross: 8, hammer: 16, goose: 20 };
+const ITEM_VALUE: Record<Item, number> = { cross: 8, hammer: 16, goose: 20, tornado: 22, banana: 18 };
 
 function bestGift(match: BattleEngine, challenge: boolean) {
     const { bot, player } = match;
@@ -74,6 +74,8 @@ export function updateBot(this: BattleEngine, dt: number) {
             const action = bot.slots.findIndex((item) =>
                 (item === "cross" && bot.shield <= 0 && (hazard || distance < 95)) ||
                 (item === "goose" && challenge) ||
+                (item === "tornado" && player.shield <= 0) ||
+                (item === "banana" && player.shield <= 0 && player.air <= 0) ||
                 (item === "hammer" && distance <= 76 && player.shield <= 0 && arenaFree(player)));
             if (action >= 0) this.perform(bot, player, action);
             else if (distance < 47 && player.shield <= 0 && arenaFree(player) && bot.slots.includes(null) && !towerPunchTarget(bot, player)) {
@@ -110,8 +112,7 @@ export function updateBot(this: BattleEngine, dt: number) {
     const distance = Math.hypot(dx, dy);
     if (distance > 2) {
         const speed = this.botContesting ? BOT_CONTEST_SPEED : BOT_SPEED;
-        this.move(bot, dx / distance, dy / distance, Math.min(speed, distance / dt), dt);
-        return;
+        return this.move(bot, dx / distance, dy / distance, Math.min(speed, distance / dt), dt);
     }
 
     bot.moving = false;

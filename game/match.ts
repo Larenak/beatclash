@@ -1,9 +1,9 @@
 import { updateBot } from "./bot";
 import { advanceFlights, advanceGeese, advanceHazards, flight, inBlast, launchGoose, nextGift, throwGift, throwHazard } from "./crowd";
-import { blocked, collectItems, perform } from "./items";
+import { advanceItemEffects, blocked, collectItems, perform } from "./items";
 import { breakTower, pauseTower, placeTowerBlock, startTower, towerPunchTarget, updateTower } from "./tower";
-import { ARENA_DECKS, AUDIENCE_SPOTS, PLAYER_SPEED, VERTICAL_SPEED_RATIO, WALK, arenaClamp, arenaDancer, arenaFree, arenaInZone } from "./world";
-import type { Dancer, DancerId, Flight, GoosePass, Hazard, Item, MatchEvent, MatchInput, Pickup, WallBreak, WallHole } from "./types";
+import { ARENA_DECKS, AUDIENCE_SPOTS, PLAYER_SPEED, VERTICAL_SPEED_RATIO, WALK, arenaClamp, arenaDancer, arenaFree, arenaInZone, isArenaEffectItem } from "./world";
+import type { ArenaItemEffect, Dancer, DancerId, Flight, GoosePass, Hazard, Item, MatchEvent, MatchInput, Pickup, WallBreak, WallHole } from "./types";
 
 const GIFT_INTERVAL = 7;
 const HAZARD_INTERVAL = 4;
@@ -15,6 +15,7 @@ export class BattleEngine {
     hazards: Hazard[] = [];
     throws: Flight[] = [];
     pickups: Pickup[] = [];
+    itemEffects: ArenaItemEffect[] = [];
     events: MatchEvent[] = [];
     wallBreak: WallBreak | null = null;
     wallHoles: WallHole[] = [];
@@ -50,6 +51,7 @@ export class BattleEngine {
         this.hazards = [];
         this.throws = [];
         this.pickups = [];
+        this.itemEffects = [];
         this.events = [];
         this.wallBreak = null;
         this.wallHoles = [];
@@ -78,6 +80,8 @@ export class BattleEngine {
             this.elapsed = this.duration;
             this.remaining = 0;
             this.ended = true;
+            this.itemEffects = [];
+            this.throws = this.throws.filter(flight => flight.source === "crowd" || !isArenaEffectItem(flight.kind));
             for (const actor of [this.player, this.bot]) {
                 actor.moving = false;
                 this.pauseTower(actor);
@@ -114,12 +118,8 @@ export class BattleEngine {
         }
         this.events = this.events.filter((e)=>(e.ttl -= dt) > 0);
         if (this.wallBreak && (this.wallBreak.ttl -= dt) <= 0) this.wallBreak = null;
-        this.moveWithInput(this.player, input, dt);
-        if (opponent) {
-            this.moveWithInput(this.bot, opponent, dt);
-        } else {
-            this.updateBot(dt);
-        }
+        const playerDestination = this.moveWithInput(this.player, input, dt);
+        const botDestination = opponent ? this.moveWithInput(this.bot, opponent, dt) : this.updateBot(dt);
         if (this.elapsed >= this.nextGiftAt) {
             this.nextGiftAt += GIFT_INTERVAL;
             this.throwGift();
@@ -129,6 +129,7 @@ export class BattleEngine {
             this.throwHazard();
         }
         this.advanceFlights(dt);
+        if (this.itemEffects.length) this.advanceItemEffects(dt, { player: playerDestination, bot: botDestination });
         this.advanceGeese();
         this.advanceHazards(dt);
         this.collectItems(dt);
@@ -145,7 +146,7 @@ export class BattleEngine {
             if (input.down ?? (y > 0.01)) this.pauseTower(actor);
             return;
         }
-        this.move(actor, x, y, PLAYER_SPEED, dt);
+        return this.move(actor, x, y, PLAYER_SPEED, dt);
     }
 
     move(actor: Dancer, x: number, y: number, speed: number, dt: number) {
@@ -153,12 +154,14 @@ export class BattleEngine {
         actor.moving = false;
         if (actor.tower.state === "building" || !arenaFree(actor) || length < 0.01 || !Number.isFinite(length)) return;
         const scale = speed * dt / Math.max(1, length);
-        const nx = arenaClamp(actor.x + x * scale, WALK.left, WALK.right);
-        const ny = arenaClamp(actor.y + y * scale * VERTICAL_SPEED_RATIO, WALK.top, WALK.bottom);
+        const destination = { x: actor.x + x * scale, y: actor.y + y * scale * VERTICAL_SPEED_RATIO };
+        const nx = arenaClamp(destination.x, WALK.left, WALK.right);
+        const ny = arenaClamp(destination.y, WALK.top, WALK.bottom);
         actor.moving = Math.abs(nx - actor.x) + Math.abs(ny - actor.y) > 0.005;
         actor.x = nx;
         actor.y = ny;
         if (actor.attack <= 0) actor.facing = Math.abs(x) > Math.abs(y) ? x > 0 ? "right" : "left" : y > 0 ? "down" : "up";
+        return destination;
     }
 
     startTower = startTower;
@@ -168,6 +171,7 @@ export class BattleEngine {
     updateBot = updateBot;
     perform = perform;
     blocked = blocked;
+    advanceItemEffects = advanceItemEffects;
     collectItems = collectItems;
     nextGift = nextGift;
     throwGift = throwGift;

@@ -219,6 +219,7 @@ export class RoomServer {
             round: engine && {
                 player: engine.player, bot: engine.bot, elapsed: engine.elapsed, duration: engine.duration, ended: engine.ended,
                 hazards: engine.hazards, throws: engine.throws, pickups: engine.pickups, events: engine.events,
+                itemEffects: engine.itemEffects,
                 wallBreak: engine.wallBreak, wallHoles: engine.wallHoles, goosePasses: engine.goosePasses,
             },
         };

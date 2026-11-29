@@ -1,4 +1,4 @@
-import type { Dancer, DancerId, Point } from "./types";
+import type { ArenaEffectItem, Dancer, DancerId, Point } from "./types";
 
 export const ARENA_SIZE = { width: 960, height: 522 };
 export const WALK = { left: 70, right: 890, top: 193, bottom: 485 };
@@ -42,8 +42,21 @@ export const ARENA_DROP_TIME = 0.78;
 export const ARENA_ITEM_NAMES = {
     cross: "Крест",
     goose: "Гусь",
-    hammer: "Кувалда"
+    hammer: "Кувалда",
+    tornado: "Торнадо",
+    banana: "Банановая кожура",
 };
+
+export function randomWalkPoint(random: () => number): Point {
+    return {
+        x: WALK.left + random() * (WALK.right - WALK.left),
+        y: WALK.top + random() * (WALK.bottom - WALK.top),
+    };
+}
+
+export function isArenaEffectItem(kind: string): kind is ArenaEffectItem {
+    return kind === "tornado" || kind === "banana";
+}
 export const arenaClamp = (value: number, min: number, max: number)=>Math.min(max, Math.max(min, value));
 export const arenaDistance = (a: Point, b: Point)=>Math.hypot(a.x - b.x, (a.y - b.y) / 0.73);
 export const arenaInZone = (p: Point)=>ARENA_DECKS.some((deck)=>((p.x - deck.x) / 78) ** 2 + ((p.y - deck.y) / 27) ** 2 <= 1);
