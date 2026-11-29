@@ -197,6 +197,10 @@ export class LanRoom {
         this.mask = mask;
     }
 
+    placeBlock(viewedAt: number) {
+        this.action(this.state.value?.timedPlacement ? { type: "place", viewedAt } : "place");
+    }
+
     action(action: RoundAction) {
         if (this.seed !== undefined) {
             this.socket?.send(JSON.stringify({ mask: this.mask, action }));

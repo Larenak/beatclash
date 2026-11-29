@@ -35,6 +35,7 @@ export interface TowerSweep {
 export interface Tower {
     blocks: TowerBlock[];
     moving: TowerSweep | null;
+    sweepStartedAt: number;
     state: "ready" | "building" | "paused" | "failed";
     points: number;
     lockedUntil: number;

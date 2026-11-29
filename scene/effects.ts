@@ -6,7 +6,7 @@ import { worldY } from "./layout";
 import type { CameraOffset } from "./music-shake";
 
 const { width: WIDTH, height: HEIGHT } = ARENA_SIZE;
-const CAMERA_SHAKE_GAIN = 2 / 3;
+const CAMERA_SHAKE_GAIN = 1 / 3;
 const FACING_ANGLE = { right: 0, up: 90, left: 180, down: -90 };
 const TURN = Math.PI * 2;
 const WIND_COLOR = "#8ce5ff";

@@ -215,7 +215,7 @@ export class RoomServer {
         return {
             code: this.code, guest: Boolean(this.guest), hostReady: this.host.ready, guestReady: this.guest?.ready ?? false,
             track: this.track, startsIn: this.startsAt === null ? null : Math.max(0, this.startsAt - this.now()),
-            lockstep: this.lockstep, finished: this.finished || !!engine?.ended,
+            lockstep: this.lockstep, timedPlacement: true, finished: this.finished || !!engine?.ended,
             round: engine && {
                 player: engine.player, bot: engine.bot, elapsed: engine.elapsed, duration: engine.duration, ended: engine.ended,
                 hazards: engine.hazards, throws: engine.throws, pickups: engine.pickups, events: engine.events,

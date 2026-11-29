@@ -1,3 +1,4 @@
+import { CROSS_DURATION } from "../game/items";
 import { GIFT_POINTS } from "../game/world";
 import { ITEM_ICONS } from "./art";
 import { gameButton, note, palette } from "./theme";
@@ -6,11 +7,11 @@ export function roundGuide() {
     const open = signal(false);
     const paragraph = (text: string) => note(text).style({ textAlign: "left" });
     const items = [
-        ["cross", "Крест", "Щит на 10 секунд"],
+        ["cross", "Крест", `Щит на ${CROSS_DURATION} секунд`],
         ["goose", "Гусь", "Вылетает из стены напротив соперника. Смени линию, чтобы увернуться."],
         ["hammer", "Кувалда", "Подбрасывает соперника вблизи"],
         ["tornado", "Торнадо", "Тянет соперника в случайную точку 3 секунды. Внутри снимает 10 очков в секунду."],
-        ["banana", "Банановая кожура", "Летит 0,4 секунды туда, где стоял соперник. Если он наступит на кожуру, потеряет 20 очков и будет оглушён на 2 секунды."],
+        ["banana", "Банановая кожура", "Летит 0,4 секунды туда, где стоял соперник. Кто наступит на кожуру, потеряет до 20 очков и будет оглушён на 2 секунды."],
     ] as const;
     return UIColumn(
         gameButton(() => open.value ? "Свернуть правила" : "Как играть", () => { open.value = !open.value; }).named("round-guide"),

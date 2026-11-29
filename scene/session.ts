@@ -179,7 +179,8 @@ export class MatchSession {
         const actor = this.localDancer();
         const building = actor.tower.state === "building";
         if (this.online) {
-            if (slot === 0 || slot === 1) this.online.action(building ? "place" : slot);
+            if (building) this.online.placeBlock(this.match.elapsed);
+            else if (slot === 0 || slot === 1) this.online.action(slot);
             return;
         }
         const points = actor.tower.points;
@@ -192,7 +193,8 @@ export class MatchSession {
         if (this.phase !== "playing") return;
         const actor = this.localDancer();
         if (this.online) {
-            this.online.action(actor.tower.state === "building" ? "place" : "mix");
+            if (actor.tower.state === "building") this.online.placeBlock(this.match.elapsed);
+            else this.online.action("mix");
             return;
         }
         const points = actor.tower.points;

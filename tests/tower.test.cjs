@@ -134,3 +134,19 @@ test("a network placement after leaving the deck does not consume an item", () =
     assert.equal(player.slots[0], "goose");
     assert.equal(match.goosePasses.length, 0);
 });
+
+test("lockstep places the block seen by both seats despite delayed and repeated taps", () => {
+    const match = start();
+    const step = (previous, frame, actions = [[], []]) => applyInputStep(match, previous, {
+        type: "step", frame, masks: [0, 0], actions,
+    });
+    let frame = step(0, 44, [["mix"], ["mix"]]);
+    const place = { type: "place", viewedAt: match.elapsed };
+    frame = step(frame, 69);
+    step(frame, 70, [[place, place], [place, place]]);
+    for (const actor of [match.player, match.bot]) {
+        assert.deepEqual(actor.tower.blocks, [{ x: 0, y: 0, width: 67, depth: 42 }]);
+        assert.equal(actor.score, 5);
+        assert.equal(actor.tower.state, "building");
+    }
+});

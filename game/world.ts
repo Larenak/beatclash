@@ -82,6 +82,6 @@ export function arenaDancer(id: DancerId): Dancer {
         attackType: "punch",
         cooldown: 0,
         cooldownTotal: 0,
-        tower: { blocks: [], moving: null, state: "ready", points: 0, lockedUntil: 0 },
+        tower: { blocks: [], moving: null, sweepStartedAt: 0, state: "ready", points: 0, lockedUntil: 0 },
     };
 }

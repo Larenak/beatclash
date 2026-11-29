@@ -13,6 +13,7 @@ export function seededRandom(seed: number) {
 export function applyRoundAction(match: BattleEngine, actor: Dancer, action: RoundAction) {
     if (action === "mix") match.towerAction(actor);
     else if (action === "place") match.placeTowerBlock(actor);
+    else if (typeof action === "object") match.placeTowerBlock(actor, action.viewedAt);
     else match.useSlot(action, actor);
 }
 

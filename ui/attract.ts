@@ -1,9 +1,10 @@
 const duration = 8.8;
+const titleImpactAt = 4.89;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const ease = (n: number) => clamp(n) ** 2 * (3 - 2 * clamp(n));
 const mix = (a: number, b: number, u: number) => a + (b - a) * u;
-const horizontal = (x: number) => 100 * x / 768 + "%";
-const vertical = (y: number) => 100 * y / 432 + "%";
+const horizontal = (x: number): `${number}%` => `${100 * x / 768}%`;
+const vertical = (y: number): `${number}%` => `${100 * y / 432}%`;
 
 function titlePose(t: number) {
     const cart = -768 * (1 - clamp(t / 1.15)) ** 3;
@@ -22,7 +23,7 @@ function titlePose(t: number) {
         width = mix(227, 328, ease(u));
         angle = -10 * Math.sin(2 * Math.PI * u);
     }
-    const impact = Math.PI * clamp((t - 4.89) / 0.30);
+    const impact = Math.PI * clamp((t - titleImpactAt) / 0.30);
     return { cart, wheels, x, foot, width, angle, squash: 1 - 0.12 * Math.sin(impact) };
 }
 
@@ -59,11 +60,13 @@ export function menuIntro(muted: () => boolean) {
     let timer: ReturnType<typeof setInterval> | undefined;
     let soundTimer: ReturnType<typeof setTimeout> | undefined;
     let horn: AudioPlayer | undefined;
+    let impact: AudioPlayer | undefined;
     function stop() {
         if (timer !== undefined) clearInterval(timer);
         if (soundTimer !== undefined) clearTimeout(soundTimer);
         timer = soundTimer = undefined;
         horn?.stop();
+        impact?.stop();
         time.value = duration;
     }
     function start() {
@@ -72,8 +75,18 @@ export function menuIntro(muted: () => boolean) {
         time.value = 0;
         timer = setInterval(() => {
             const elapsed = (Date.now() - began) / 1000;
-            if (elapsed >= duration) stop();
-            else time.value = elapsed;
+            if (elapsed >= duration) {
+                stop();
+                return;
+            }
+            const collided = time.value < titleImpactAt && elapsed >= titleImpactAt;
+            time.value = elapsed;
+            if (collided && !muted()) {
+                impact ??= new AudioPlayer(asset("../assets/audio/hit.mp3"));
+                impact.volume = 0.55;
+                impact.time = 0;
+                impact.play();
+            }
         }, 1000 / 60);
         soundTimer = setTimeout(() => {
             if (muted()) return;

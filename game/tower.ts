@@ -5,6 +5,7 @@ import { TOWER_SITES, arenaDistance, arenaFree, arenaInZone } from "./world";
 export const TOWER_BASE: TowerBlock = { x: 0, y: 0, width: 68, depth: 42 };
 export const TOWER_PUNCH_RANGE = 58;
 export const TOWER_REBUILD_DELAY = 5;
+const MAX_PLACEMENT_DELAY = 0.5;
 
 export function towerTop(tower: Tower): TowerBlock {
     return tower.blocks[tower.blocks.length - 1] ?? TOWER_BASE;
@@ -25,21 +26,30 @@ function nextSweep(random: () => number): TowerSweep {
     return { axis: random() < 0.5 ? "x" : "y", phase: random() < 0.5 ? 0 : 1 };
 }
 
+function sweepLegTime(tower: Tower) {
+    return 1.48 - Math.min(tower.blocks.length, 12) * 0.035;
+}
+
 export function startTower(this: BattleEngine, actor: Dancer) {
     const tower = actor.tower;
     if (actor.moving || !arenaFree(actor) || !arenaInZone(actor) || tower.lockedUntil > this.elapsed ||
         (tower.state !== "ready" && tower.state !== "paused")) return false;
     tower.moving ??= nextSweep(this.rand);
+    tower.sweepStartedAt = this.elapsed;
     tower.state = "building";
     actor.facing = "down";
     return true;
 }
 
-export function placeTowerBlock(this: BattleEngine, actor: Dancer) {
+export function placeTowerBlock(this: BattleEngine, actor: Dancer, viewedAt = this.elapsed) {
     const tower = actor.tower;
     if (tower.state !== "building" || !tower.moving || !arenaFree(actor)) return false;
+    if (viewedAt < tower.sweepStartedAt || viewedAt > this.elapsed) return false;
     const support = towerTop(tower);
-    const block = towerMovingBlock(tower, tower.moving);
+    // Rewind only the currently visible sweep. A delayed tap cannot place the next block.
+    const delay = Math.min(this.elapsed - viewedAt, MAX_PLACEMENT_DELAY);
+    const phase = delay > 0 ? (tower.moving.phase + 2 - delay / sweepLegTime(tower)) % 2 : tower.moving.phase;
+    const block = towerMovingBlock(tower, { axis: tower.moving.axis, phase });
     const x = Math.max(support.x, block.x);
     const y = Math.max(support.y, block.y);
     const width = Math.min(support.x + support.width, block.x + block.width) - x;
@@ -56,6 +66,7 @@ export function placeTowerBlock(this: BattleEngine, actor: Dancer) {
     tower.points += points;
     actor.score += points;
     tower.moving = nextSweep(this.rand);
+    tower.sweepStartedAt = this.elapsed;
     this.feedback("towerPlace", "+" + points, site, "#a4ff77", 0.65);
     return true;
 }
@@ -69,8 +80,7 @@ export function pauseTower(this: BattleEngine, actor: Dancer, showFeedback = fal
 export function updateTower(actor: Dancer, dt: number) {
     const tower = actor.tower;
     if (tower.state !== "building" || !tower.moving) return;
-    const legTime = 1.48 - Math.min(tower.blocks.length, 12) * 0.035;
-    tower.moving.phase = (tower.moving.phase + dt / legTime) % 2;
+    tower.moving.phase = (tower.moving.phase + dt / sweepLegTime(tower)) % 2;
 }
 
 export function towerPunchTarget(actor: Dancer, rival: Dancer) {
@@ -93,7 +103,7 @@ export function breakTower(this: BattleEngine, actor: Dancer, owner: Dancer) {
     const lost = own ? 0 : Math.min(owner.score, tower.points);
     owner.score -= lost;
     owner.tower = {
-        blocks: [], moving: null, state: "ready", points: 0,
+        blocks: [], moving: null, sweepStartedAt: 0, state: "ready", points: 0,
         lockedUntil: own ? 0 : this.elapsed + TOWER_REBUILD_DELAY,
     };
     const site = { ...TOWER_SITES[owner.id], id: owner.id };

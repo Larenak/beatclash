@@ -35,11 +35,12 @@ test("the gift rotation includes both new items as ordinary pickups", () => {
 
 test("tornado pull adds to running velocity even at the edge of the arena", () => {
     const dt = 1 / 60;
+    const pull = 1.75 / 1.5;
     for (const [x, input, speedRatio] of [
-        [300, {}, 1.75],
-        [300, { right: true }, 2.75],
-        [300, { left: true }, 0.75],
-        [WALK.left, { left: true }, 0.75],
+        [300, {}, pull],
+        [300, { right: true }, pull + 1],
+        [300, { left: true }, pull - 1],
+        [WALK.left, { left: true }, pull - 1],
     ]) {
         const match = start();
         const { toX, toY, total } = cast(match, "tornado");
@@ -73,7 +74,6 @@ test("a peel lands after 0.4 seconds, waits for the opponent and stuns for two s
     const match = start();
     const target = { x: match.bot.x, y: match.bot.y };
     cast(match, "banana");
-    Object.assign(match.player, target);
     Object.assign(match.bot, { x: target.x + 80, score: 61 });
     match.update(0.399, {}, {});
     assert.equal(match.itemEffects.length, 0);
@@ -96,6 +96,30 @@ test("a peel lands after 0.4 seconds, waits for the opponent and stuns for two s
     match.update(0.03, {}, { right: true });
     assert.ok(match.bot.x > x);
     assert.equal(match.bot.score, 41);
+});
+
+test("the thrower also slips on their own peel", () => {
+    const match = start();
+    const target = { x: match.bot.x, y: match.bot.y };
+    cast(match, "banana");
+    match.bot.x += 80;
+    match.update(0.4, {}, {});
+    Object.assign(match.player, { ...target, score: 61 });
+    match.update(1 / 60, {}, {});
+    assert.equal(match.player.stun, 2);
+    assert.equal(match.player.score, 41);
+    assert.equal(match.bot.stun, 0);
+    assert.equal(match.itemEffects.length, 0);
+});
+
+test("the cross shield expires after five seconds", () => {
+    const match = start();
+    cast(match, "cross");
+    assert.equal(match.player.shield, 5);
+    match.update(4.99, {}, {});
+    assert.ok(match.player.shield > 0);
+    match.update(0.02, {}, {});
+    assert.equal(match.player.shield, 0);
 });
 
 test("a peel hits immediately if the opponent is still there and unused peels clear at match end", () => {

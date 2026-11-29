@@ -5,10 +5,11 @@ import { ARENA_ITEM_NAMES, GIFT_POINTS, PICKUP_RADIUS, PLAYER_SPEED, TOWER_SITES
 import type { Dancer, DancerId, Point } from "./types";
 
 const ITEM_FLIGHT_TIME = 0.4;
-const TORNADO_PULL_SPEED = PLAYER_SPEED * 1.75;
+const TORNADO_PULL_SPEED = PLAYER_SPEED * (1.75 / 1.5);
 const TORNADO_DAMAGE_PER_SECOND = 10;
 const BANANA_STUN = 2;
 const BANANA_DAMAGE = 20;
+export const CROSS_DURATION = 5;
 export const TORNADO_DURATION = 3;
 export const TORNADO_RADIUS = 38;
 export const BANANA_RADIUS = 23;
@@ -33,8 +34,8 @@ export function perform(this: BattleEngine, actor: Dancer, rival: Dancer, slot: 
         }
     }
     if (item === "cross") {
-        actor.shield = 10;
-        this.feedback("shield", "Щит · 10 с", actor, "#ffe28a");
+        actor.shield = CROSS_DURATION;
+        this.feedback("shield", `Щит · ${CROSS_DURATION} с`, actor, "#ffe28a");
     } else if (item === "goose") {
         this.launchGoose(actor, rival);
     } else if (item === "tornado" || item === "banana") {
@@ -104,14 +105,16 @@ export function advanceItemEffects(this: BattleEngine, dt: number, destinations:
     this.itemEffects = this.itemEffects.filter((effect) => {
         const rival = effect.owner === "player" ? this.bot : this.player;
         if (effect.kind === "banana") {
-            if (rival.air > 0 || arenaDistance(rival, effect) > BANANA_RADIUS) return true;
-            if (!this.blocked(rival)) {
-                this.pauseTower(rival, true);
-                rival.stun = Math.max(rival.stun, BANANA_STUN);
-                rival.moving = false;
-                const damage = Math.min(rival.score, BANANA_DAMAGE);
-                rival.score -= damage;
-                this.feedback("slip", damage ? "−" + damage : "Поскользнулся!", rival, "#ffce67");
+            const owner = effect.owner === "player" ? this.player : this.bot;
+            const target = [rival, owner].find(actor => actor.air <= 0 && arenaDistance(actor, effect) <= BANANA_RADIUS);
+            if (!target) return true;
+            if (!this.blocked(target)) {
+                this.pauseTower(target, true);
+                target.stun = Math.max(target.stun, BANANA_STUN);
+                target.moving = false;
+                const damage = Math.min(target.score, BANANA_DAMAGE);
+                target.score -= damage;
+                this.feedback("slip", damage ? "−" + damage : "Поскользнулся!", target, "#ffce67");
             }
             return false;
         }
