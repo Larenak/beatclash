@@ -11,12 +11,17 @@ const KEYBOARD = {
 const DIRECTIONS: Direction[] = ["up", "left", "right", "down"];
 const LOOKUP: Record<Direction, number> = { up: 1, left: 2, right: 4, down: 8 };
 
+// Present in the standalone Android shell. Other LeCodes hosts use the SDK gesture.
+declare function beatClashTouch(pointerId: number): string | null;
+
+type StickTouch = { id: number; x: number; y: number; radius: number };
+
 export class MatchControls {
     private readonly pointers = new Map<number, Direction>();
     private readonly buttons = new Map<Direction, UIButton>();
     private readonly pressed = signal(0);
     private readonly stick = signal({ x: 0, y: 0 });
-    private thumb?: number;
+    private thumb?: StickTouch;
 
     reset() {
         this.pointers.clear();
@@ -26,6 +31,14 @@ export class MatchControls {
     }
 
     input(): MatchInput {
+        if (this.thumb && typeof beatClashTouch === "function") {
+            const position = beatClashTouch(this.thumb.id);
+            if (position == null) this.releaseStick();
+            else {
+                const [x, y] = position.split(",").map(Number);
+                this.moveStick(this.thumb, x, y);
+            }
+        }
         const active = new Set(this.pointers.values());
         for (const direction of DIRECTIONS) {
             if (KEYBOARD[direction].some((code) => Input.key(code))) active.add(direction);
@@ -83,25 +96,41 @@ export class MatchControls {
             if (this.thumb !== undefined) return;
             const bounds = base.getBoundingClientRect();
             if (!bounds) return;
-            const id = event.pointerId;
-            this.thumb = id;
-            const cx = (bounds.left + bounds.right) / 2, cy = (bounds.top + bounds.bottom) / 2;
-            const radius = Math.max(1, (bounds.right - bounds.left) * .33);
+            const touch = {
+                id: event.pointerId,
+                x: (bounds.left + bounds.right) / 2,
+                y: (bounds.top + bounds.bottom) / 2,
+                radius: Math.max(1, (bounds.right - bounds.left) * .33),
+            };
+            this.thumb = touch;
+            if (typeof beatClashTouch === "function") {
+                // Android positions are sampled by ID in input(), independently of other buttons.
+                event.track({ claim: true });
+                return;
+            }
             const move = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
-                if (this.thumb !== id) return;
-                const dx = (clientX - cx) / radius, dy = (clientY - cy) / radius;
-                const length = Math.hypot(dx, dy);
-                const scale = length <= .17 ? 0 : Math.min(1, (length - .17) / .83) / length;
-                this.stick.value = { x: dx * scale, y: dy * scale };
+                if (this.thumb === touch) this.moveStick(touch, clientX, clientY);
             };
             const release = () => {
-                if (this.thumb !== id) return;
-                this.thumb = undefined;
-                this.stick.value = { x: 0, y: 0 };
+                if (this.thumb === touch) this.releaseStick();
             };
             move(event);
             event.track({ claim: true, onMove: move, onEnd: release, onCancel: release });
         });
+    }
+
+    private moveStick(touch: StickTouch, x: number, y: number) {
+        const dx = (x - touch.x) / touch.radius, dy = (y - touch.y) / touch.radius;
+        const length = Math.hypot(dx, dy);
+        const scale = length <= .17 ? 0 : Math.min(1, (length - .17) / .83) / length;
+        const nextX = dx * scale, nextY = dy * scale;
+        const previous = this.stick.value;
+        if (previous.x !== nextX || previous.y !== nextY) this.stick.value = { x: nextX, y: nextY };
+    }
+
+    private releaseStick() {
+        this.thumb = undefined;
+        this.stick.value = { x: 0, y: 0 };
     }
 
     private direction(direction: Direction) {

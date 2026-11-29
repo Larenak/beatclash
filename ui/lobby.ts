@@ -26,22 +26,24 @@ export function trackPicker(options: {
 }) {
     const browsing = signal(false);
     const prefix = options.online ? "room-" : "";
-    const browse = () => browsing.value && options.editable();
+    const browse = () => browsing.value;
     const choose = (id: string) => {
-        if (options.busy()) return;
+        if (!options.editable() || options.busy()) return;
         browsing.value = false;
         options.choose(id);
     };
     const buttons = UIRow(
-        gameButton(options.uploadLabel, () => { if (!options.busy()) options.upload(); })
+        gameButton(options.uploadLabel, () => { if (options.editable() && !options.busy()) options.upload(); })
             .named(options.online ? "room-track" : "choose-mp3").style({ flex: 1 }),
         gameButton(() => browse() ? "Свернуть" : "Фонотека · " + catalog.length, () => {
-            if (!options.busy()) browsing.value = !browsing.value;
+            if (options.editable() && !options.busy()) browsing.value = !browsing.value;
         }).named(prefix + "catalog").style({ flex: 1 }),
     ).style({ gap: 8, opacity: () => options.busy() ? 0.55 : 1 });
-    return UIColumn(buttons, UIColumn(() => browse() ? catalog.map(song =>
+    const songs = UIColumn(() => browse() ? catalog.map(song =>
         gameButton(song.name + " · " + song.bpm + " BPM", () => choose(song.id)).named(prefix + "song-" + song.id)
-    ) : []).style({ gap: 4 })).style({ gap: 4, display: () => options.editable() ? "flex" : "none" });
+    ) : []).style({ gap: 4 });
+    // The lobby is created before connect(). Mount these controls when the room state arrives.
+    return UIColumn(() => options.editable() ? [buttons, songs] : []).style({ gap: 4 });
 }
 
 export function waitingRoom(options: {

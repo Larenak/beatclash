@@ -11,6 +11,10 @@ package com.beatclash.game
 
 import android.app.Activity
 import android.app.Application
+import android.graphics.PointF
+import android.util.SparseArray
+import android.view.MotionEvent
+import android.view.View
 import androidx.lifecycle.AndroidViewModel
 import io.letary.lecodes.LeCodesShell
 import io.letary.lecodes.LecodesEngine
@@ -18,12 +22,41 @@ import io.letary.lecodes.LecodesEngine
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val engine: LecodesEngine = LecodesEngine(application.applicationContext)
+    private val touches = SparseArray<PointF>()
+    private val viewLocation = IntArray(2)
 
     init {
         // `// preload:` assets (images, fonts) resolve out of app/src/main/assets/ —
         // `lecodes app sync` copies them there flat by name.
         engine.onFetchLocal = { path ->
             getApplication<Application>().assets.open(path).use { it.readBytes() }
+        }
+        engine.registerCallback("beatClashTouch", 1) { args ->
+            val id = (args.firstOrNull() as? Number)?.toInt()
+            id?.let { touches.get(it) }?.let { "${it.x},${it.y}" }
+        }
+    }
+
+    fun clearTouches() = touches.clear()
+
+    fun recordTouches(event: MotionEvent, root: View) {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL) clearTouches()
+        if (action == MotionEvent.ACTION_CANCEL) return
+        val released = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+            event.actionIndex
+        } else -1
+        root.getLocationInWindow(viewLocation)
+        val density = root.resources.displayMetrics.density
+        for (index in 0 until event.pointerCount) {
+            val id = event.getPointerId(index)
+            if (index == released) {
+                touches.remove(id)
+            } else {
+                val point = touches.get(id) ?: PointF().also { touches.put(id, it) }
+                point.set((event.getX(index) - viewLocation[0]) / density,
+                    (event.getY(index) - viewLocation[1]) / density)
+            }
         }
     }
 
