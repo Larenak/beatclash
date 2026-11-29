@@ -1,13 +1,15 @@
 import type { BattleEngine } from "./match";
-import { ARENA_CRACK_TIME, ARENA_DROP_TIME, ARENA_EMERGE_DEPTH, ARENA_EMERGE_TIME, ARENA_GOOSE_HEIGHT, ARENA_GOOSE_WALL_Y, ARENA_HOLE_LIFETIME, ARENA_SIZE, GIFT_FLIGHT, GIFT_LIFETIME, WALK, arenaClamp } from "./world";
-import type { Dancer, FlightKind, Hazard, Item, Point } from "./types";
+import { ARENA_CRACK_TIME, ARENA_DROP_TIME, ARENA_EMERGE_DEPTH, ARENA_EMERGE_TIME, ARENA_GOOSE_HEIGHT, ARENA_GOOSE_WALL_Y, ARENA_HOLE_LIFETIME, ARENA_SIZE, GIFT_FLIGHT, GIFT_LIFETIME, WALK, arenaClamp, isArenaEffectItem, randomWalkPoint } from "./world";
+import type { Dancer, Flight, FlightKind, Hazard, Item, Point } from "./types";
 
 export function nextGift(this: BattleEngine): Item {
     if (!this.itemBag.length) {
         this.itemBag = [
             "cross",
             "goose",
-            "hammer"
+            "hammer",
+            "tornado",
+            "banana",
         ];
         for(let i = this.itemBag.length - 1; i > 0; i--){
             const j = Math.floor(this.rand() * (i + 1));
@@ -20,10 +22,7 @@ export function nextGift(this: BattleEngine): Item {
     return this.itemBag.pop()!;
 }
 export function throwGift(this: BattleEngine) {
-    const target = {
-        x: WALK.left + this.rand() * (WALK.right - WALK.left),
-        y: WALK.top + this.rand() * (WALK.bottom - WALK.top)
-    };
+    const target = randomWalkPoint(this.rand);
     const item = this.nextGift();
     const from = this.crowd[Math.floor(this.rand() * this.crowd.length)];
     this.flight(item === "goose" ? "gooseItem" : item, from, target, GIFT_FLIGHT, "crowd", item);
@@ -163,7 +162,7 @@ export function advanceGeese(this: BattleEngine) {
         return true;
     });
 }
-export function flight(this: BattleEngine, kind: FlightKind, from: Point, to: Point, time: number, source: "crowd", item: Item | null = null) {
+export function flight(this: BattleEngine, kind: FlightKind, from: Point, to: Point, time: number, source: Flight["source"], item: Item | null = null) {
     this.throws.push({
         kind,
         x: from.x,
@@ -187,11 +186,14 @@ export function advanceFlights(this: BattleEngine, dt: number) {
         f.x = f.fromX + (f.toX - f.fromX) * t;
         f.y = f.fromY + (f.toY - f.fromY) * t;
         f.height = 20 * (1 - t) + Math.sin(t * Math.PI) * 82;
-        if (f.time > 0) return true;
+        if (f.time > 1e-9) return true;
+        const target = { x: f.toX, y: f.toY };
         if (f.item) {
-            const target = { x: f.toX, y: f.toY };
             this.pickups.push({ kind: f.item, ...target, time: GIFT_LIFETIME });
             this.events.push({ type: "giftLand", text: "", ...target, ttl: 0.42, total: 0.42, color: "#ffd67a" });
+        } else if (f.source !== "crowd" && isArenaEffectItem(f.kind)) {
+            this.itemEffects.push({ ...target, kind: f.kind, owner: f.source,
+                landedAt: this.elapsed + Math.min(0, f.time), damageProgress: 0 });
         }
         return false;
     });

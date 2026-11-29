@@ -1,7 +1,17 @@
 import type { BattleEngine } from "./match";
 import { TOWER_PUNCH_RANGE, towerPunchTarget } from "./tower";
-import { ARENA_ITEM_NAMES, GIFT_POINTS, PICKUP_RADIUS, TOWER_SITES, WALK, arenaClamp, arenaDistance, arenaFree } from "./world";
-import type { Dancer } from "./types";
+import { ARENA_ITEM_NAMES, GIFT_POINTS, PICKUP_RADIUS, PLAYER_SPEED, TOWER_SITES, VERTICAL_SPEED_RATIO, WALK,
+    arenaClamp, arenaDistance, arenaFree, isArenaEffectItem, randomWalkPoint } from "./world";
+import type { Dancer, DancerId, Point } from "./types";
+
+const ITEM_FLIGHT_TIME = 0.4;
+const TORNADO_PULL_SPEED = PLAYER_SPEED * 1.75;
+const TORNADO_DAMAGE_PER_SECOND = 10;
+const BANANA_STUN = 2;
+const BANANA_DAMAGE = 20;
+export const TORNADO_DURATION = 3;
+export const TORNADO_RADIUS = 38;
+export const BANANA_RADIUS = 23;
 
 export function perform(this: BattleEngine, actor: Dancer, rival: Dancer, slot: number | null) {
     if (!arenaFree(actor) || actor.cooldown > 0) return false;
@@ -17,14 +27,19 @@ export function perform(this: BattleEngine, actor: Dancer, rival: Dancer, slot: 
     actor.cooldown = actor.cooldownTotal = item ? 0.65 : 1.08;
     if (slot !== null && item) {
         actor.slots[slot] = null;
-        this.events.push({ type: "discard", text: "", x: actor.x, y: actor.y, actorId: actor.id,
-            item, ttl: 1.4, total: 1.4, color: "#ffdf84" });
+        if (!isArenaEffectItem(item)) {
+            this.events.push({ type: "discard", text: "", x: actor.x, y: actor.y, actorId: actor.id,
+                item, ttl: 1.4, total: 1.4, color: "#ffdf84" });
+        }
     }
     if (item === "cross") {
         actor.shield = 10;
         this.feedback("shield", "Щит · 10 с", actor, "#ffe28a");
     } else if (item === "goose") {
         this.launchGoose(actor, rival);
+    } else if (item === "tornado" || item === "banana") {
+        const target = item === "tornado" ? randomWalkPoint(this.rand) : rival;
+        this.flight(item, actor, target, ITEM_FLIGHT_TIME, actor.id);
     } else {
         const tower = item === null ? towerPunchTarget(actor, rival) : undefined;
         if (tower) {
@@ -58,6 +73,58 @@ export function blocked(this: BattleEngine, actor: Dancer) {
     if (actor.shield <= 0) return false;
     this.feedback("block", "Блок!", actor, "#fee68b");
     return true;
+}
+
+function tornadoTime(landedAt: number, elapsed: number, dt: number) {
+    return Math.max(0, Math.min(elapsed, landedAt + TORNADO_DURATION) - Math.max(elapsed - dt, landedAt));
+}
+
+export function advanceItemEffects(this: BattleEngine, dt: number, destinations: Record<DancerId, Point | undefined>) {
+    for (const effect of this.itemEffects) {
+        if (effect.kind !== "tornado") continue;
+        const rival = effect.owner === "player" ? this.bot : this.player;
+        const activeTime = tornadoTime(effect.landedAt, this.elapsed, dt);
+        if (activeTime <= 0 || rival.shield > 0) continue;
+        // Apply the pull to the running destination before enforcing the arena bounds.
+        const position = destinations[rival.id] ?? rival;
+        const dx = effect.x - position.x;
+        const dy = effect.y - position.y;
+        const distance = Math.hypot(dx, dy / VERTICAL_SPEED_RATIO);
+        if (distance <= 0) continue;
+        const pull = Math.min(1, TORNADO_PULL_SPEED * activeTime / distance);
+        const x = position.x + dx * pull;
+        const y = position.y + dy * pull;
+        destinations[rival.id] = { x, y };
+        this.pauseTower(rival, true);
+        rival.x = arenaClamp(x, WALK.left, WALK.right);
+        rival.y = arenaClamp(y, WALK.top, WALK.bottom);
+        rival.moving ||= distance * pull > 0.005 && arenaFree(rival);
+    }
+
+    this.itemEffects = this.itemEffects.filter((effect) => {
+        const rival = effect.owner === "player" ? this.bot : this.player;
+        if (effect.kind === "banana") {
+            if (rival.air > 0 || arenaDistance(rival, effect) > BANANA_RADIUS) return true;
+            if (!this.blocked(rival)) {
+                this.pauseTower(rival, true);
+                rival.stun = Math.max(rival.stun, BANANA_STUN);
+                rival.moving = false;
+                const damage = Math.min(rival.score, BANANA_DAMAGE);
+                rival.score -= damage;
+                this.feedback("slip", damage ? "−" + damage : "Поскользнулся!", rival, "#ffce67");
+            }
+            return false;
+        }
+
+        const activeTime = tornadoTime(effect.landedAt, this.elapsed, dt);
+        if (activeTime > 0 && rival.shield <= 0 && rival.air <= 0 && arenaDistance(rival, effect) <= TORNADO_RADIUS) {
+            effect.damageProgress += TORNADO_DAMAGE_PER_SECOND * activeTime;
+            const damage = Math.floor(effect.damageProgress + 1e-9);
+            effect.damageProgress -= damage;
+            rival.score = Math.max(0, rival.score - damage);
+        }
+        return this.elapsed + 1e-9 < effect.landedAt + TORNADO_DURATION;
+    });
 }
 
 export function collectItems(this: BattleEngine, dt: number) {

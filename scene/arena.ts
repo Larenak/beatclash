@@ -1,6 +1,7 @@
+import { BANANA_RADIUS, TORNADO_DURATION, TORNADO_RADIUS } from "../game/items";
 import type { BattleEngine } from "../game/match";
 import type { Dancer, MatchEvent } from "../game/types";
-import { ARENA_DECKS, ARENA_EMERGE_TIME, ARENA_GOOSE_WALL_Y, ARENA_HOLE_LIFETIME, ARENA_SIZE, arenaClamp } from "../game/world";
+import { ARENA_DECKS, ARENA_EMERGE_TIME, ARENA_GOOSE_WALL_Y, ARENA_HOLE_LIFETIME, ARENA_SIZE, arenaClamp, isArenaEffectItem } from "../game/world";
 import { ArenaEffects } from "./effects";
 import type { CameraOffset } from "./music-shake";
 import { ArenaTowers } from "./towers";
@@ -8,7 +9,9 @@ import { ACTOR_CELL, AUDIENCE_IMAGES, CROWD_ROWS, FIGHTER_IMAGES, FIGHTER_TAGS, 
 
 const { width: WIDTH, height: HEIGHT } = ARENA_SIZE;
 const FACING_ROW = { down: 0, up: 1, left: 2, right: 3 };
-const ITEM_ROW = { punch: 0, cross: 1, hammer: 2, gooseItem: 3, tomato: 4, bottle: 5, goose: 6, dropping: 7 };
+const ITEM_ROW = { punch: 0, cross: 1, hammer: 2, gooseItem: 3, tomato: 4, bottle: 5, goose: 6, dropping: 7, tornado: 9, banana: 11 };
+const ARENA_ITEM_SIZE = { tornado: 118, banana: 51 };
+const ITEM_GROUND_OFFSET = 0.4;
 const TEAM_COLOR = { player: "#66f1d8", bot: "#ff89b5" };
 const GIFT_COLOR = "#ffdb75";
 
@@ -54,6 +57,8 @@ export class ArenaView {
     private readonly lightMaterial = Material2D.additive({ filter: "linear" });
     private readonly flying: Sprite[] = [];
     private readonly pickups: Sprite[] = [];
+    private readonly activeItems: Sprite[] = [];
+    private readonly itemRings: Sprite[] = [];
     private readonly giftWarnings: Sprite[] = [];
     private readonly warnings: Sprite[] = [];
     private readonly debris: Sprite[] = [];
@@ -164,7 +169,16 @@ export class ArenaView {
 
         this.renderPool(this.flying, match.throws, () => this.item(6), (sprite, flight) => {
             const y = flight.y - flight.height;
-            if (flight.kind === "goose") {
+            if (isArenaEffectItem(flight.kind)) {
+                const progress = arenaClamp(1 - flight.time / flight.total, 0, 1);
+                const spinning = flight.kind === "tornado" && !flight.item;
+                const scale = spinning ? 0.72 + 0.28 * progress : 1;
+                const size = flight.item ? 46 : ARENA_ITEM_SIZE[flight.kind] * scale;
+                const ground = flight.item ? y : flight.y - (spinning ? flight.height * 0.68 : 0);
+                this.placeItem(sprite, flight.kind, flight.x, ground - size * ITEM_GROUND_OFFSET,
+                    size, Math.min(3, Math.floor(progress * 4)), true);
+                sprite.rotation = spinning ? Math.sin(progress * Math.PI * 3) * 12 * (1 - progress) : 0;
+            } else if (flight.kind === "goose") {
                 const age = flight.total - flight.time;
                 const emerged = arenaClamp(age / ARENA_EMERGE_TIME, 0, 1);
                 const depth = arenaClamp((y - ARENA_GOOSE_WALL_Y) / (HEIGHT - ARENA_GOOSE_WALL_Y), 0, 1);
@@ -178,8 +192,37 @@ export class ArenaView {
         });
         this.renderPool(this.pickups, match.pickups, () => this.item(3), (sprite, pickup) => {
             const kind = pickup.kind === "goose" ? "gooseItem" : pickup.kind;
-            this.placeItem(sprite, kind, pickup.x, pickup.y - 13 - Math.sin(match.elapsed * 6) * 4, 35, Math.floor(match.elapsed * 8));
+            if (isArenaEffectItem(kind)) {
+                const size = 46;
+                this.placeItem(sprite, kind, pickup.x, pickup.y - size * ITEM_GROUND_OFFSET,
+                    size, 4 + Math.floor(match.elapsed * 8) % 4);
+            } else {
+                this.placeItem(sprite, kind, pickup.x, pickup.y - 13 - Math.sin(match.elapsed * 6) * 4, 35, Math.floor(match.elapsed * 8));
+            }
             sprite.opacity = pickup.time < 2 ? 0.45 + pulse * 0.55 : 1;
+        });
+        this.renderPool(this.itemRings, match.itemEffects, () => this.effect(0, 1, 1, "#ffffff", 3), (sprite, effect) => {
+            const radius = effect.kind === "tornado" ? TORNADO_RADIUS : BANANA_RADIUS;
+            sprite.position = [effect.x, worldY(effect.y)];
+            sprite.size = [radius * 2, radius * 2 * 0.73];
+            sprite.color = effect.kind === "tornado" ? "#8de6ff" : "#ff8f56";
+            sprite.opacity = 0.46 + pulse * 0.22;
+        });
+        this.renderPool(this.activeItems, match.itemEffects, () => this.item(3), (sprite, effect) => {
+            const size = ARENA_ITEM_SIZE[effect.kind];
+            const age = Math.max(0, match.elapsed - effect.landedAt);
+            const tornado = effect.kind === "tornado";
+            const frame = Math.floor(age * (tornado ? 18 : 12));
+            const fade = tornado ? arenaClamp((TORNADO_DURATION - age) / 0.30, 0, 1) : 1;
+            const turn = age * 17;
+            const height = tornado ? size * (1.20 + 0.07 * Math.sin(turn + 1.1)) * (0.78 + 0.22 * fade) : size;
+            const width = tornado ? size * (1.27 + 0.12 * Math.cos(turn)) * (0.65 + 0.35 * fade) : size;
+            this.placeItem(sprite, effect.kind, effect.x, effect.y - height * ITEM_GROUND_OFFSET,
+                size, frame < 4 ? frame : 4 + frame % 4);
+            sprite.size = [width, height];
+            sprite.rotation = tornado ? Math.sin(turn) * 9 * fade : 0;
+            sprite.opacity = fade;
+            sprite.renderPriority = tornado ? 5 : 3;
         });
         this.renderPool(this.giftWarnings, match.throws.filter((flight) => flight.item), () => this.effect(0, 1, 1, GIFT_COLOR, 3), (sprite, flight) => {
             const progress = 1 - flight.time / flight.total;
@@ -274,7 +317,9 @@ export class ArenaView {
         const y = actor.y - lift;
         view.actor.setFramePx(frame * ACTOR_CELL, row * ACTOR_CELL, ACTOR_CELL, ACTOR_CELL);
         view.actor.position = [actor.x, worldY(y)];
-        view.actor.rotation = lift === 0 ? 0 : Math.sin(time * 4) * 16;
+        const slip = match.events.find(e => e.type === "slip" && e.actorId === actor.id);
+        const slipProgress = slip ? arenaClamp((slip.total - slip.ttl) / 0.45, 0, 1) : 0;
+        view.actor.rotation = lift > 0 ? Math.sin(time * 4) * 16 : Math.sin(slipProgress * Math.PI) * 56;
         view.actor.opacity = actor.stun > 0 ? 0.62 + 0.32 * Math.sin(time * 35) : 1;
         view.ring.position = [actor.x, worldY(actor.y)];
         view.shield.position = [actor.x, worldY(y - 43)];
@@ -288,7 +333,7 @@ export class ArenaView {
 
     private drawEvent(label: Text2D, event: MatchEvent) {
         if (label.text !== event.text) label.text = event.text;
-        const damage = event.type === "hit" && event.text.startsWith("−");
+        const damage = (event.type === "hit" || event.type === "slip") && event.text.startsWith("−");
         if (damage) {
             const age = event.total - event.ttl;
             const t = age / event.total;
@@ -320,8 +365,8 @@ export class ArenaView {
         return sprite;
     }
 
-    private placeItem(sprite: Sprite, kind: keyof typeof ITEM_ROW, x: number, y: number, size: number, frame: number) {
-        sprite.setFramePx((frame % 8) * 64, ITEM_ROW[kind] * 64, 64, 64);
+    private placeItem(sprite: Sprite, kind: keyof typeof ITEM_ROW, x: number, y: number, size: number, frame: number, falling = false) {
+        sprite.setFramePx((frame % 8) * 64, (ITEM_ROW[kind] - Number(falling)) * 64, 64, 64);
         sprite.position = [x, worldY(y)];
         sprite.size = [size, size];
     }

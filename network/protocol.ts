@@ -24,4 +24,4 @@ export function directions(mask: number) {
     return { up: !!(mask & 1), down: !!(mask & 2), left: !!(mask & 4), right: !!(mask & 8) };
 }
 export type RoundSnapshot = Pick<BattleEngine, "player" | "bot" | "elapsed" | "duration" | "ended" |
-    "hazards" | "throws" | "pickups" | "events" | "wallBreak" | "wallHoles" | "goosePasses">;
+    "hazards" | "throws" | "pickups" | "itemEffects" | "events" | "wallBreak" | "wallHoles" | "goosePasses">;

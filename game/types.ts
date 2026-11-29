@@ -1,7 +1,8 @@
 export type Point = { x: number; y: number };
 export type DancerId = "player" | "bot";
 export type Direction = "up" | "down" | "left" | "right";
-export type Item = "cross" | "goose" | "hammer";
+export type ArenaEffectItem = "tornado" | "banana";
+export type Item = "cross" | "goose" | "hammer" | ArenaEffectItem;
 export type FlightKind = Item | "gooseItem" | "dropping" | "tomato" | "bottle";
 
 export interface Dancer extends Point {
@@ -51,6 +52,13 @@ export interface MatchInput {
 export interface Pickup extends Point {
     kind: Item;
     time: number;
+}
+
+export interface ArenaItemEffect extends Point {
+    kind: ArenaEffectItem;
+    owner: DancerId;
+    landedAt: number;
+    damageProgress: number;
 }
 
 export interface Hazard extends Point {
