@@ -1,0 +1,13 @@
+{
+  "name": "beatclash-lan",
+  "private": true,
+  "scripts": {
+    "lan": "node scripts/lan.mjs",
+    "online": "node scripts/lan.mjs --online"
+  },
+  "dependencies": {
+    "lecodes-cli": "2.14.10",
+    "typescript": "5.9.3",
+    "music-metadata": "11.12.0"
+  }
+}

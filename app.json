@@ -1,0 +1,11 @@
+{
+  "name": "BeatClash",
+  "version": "1.0.0",
+  "plugins": {},
+  "android": {
+    "applicationId": "com.beatclash.game",
+    "versionCode": 1,
+    "sdk": "2.14.10",
+    "variant": "auto"
+  }
+}
